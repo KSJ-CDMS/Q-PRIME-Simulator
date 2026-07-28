@@ -54,7 +54,7 @@ docker compose up -d --build
 
 Wait ~1–2 minutes for EdgeX to settle (the one-shot `qprime-provision` container registers the device profile, the six experimental devices, and the eKuiper forwarding rule automatically), then open:
 
-- **<http://localhost:8090>** — select devices → *Simulate*
+- **<http://localhost:8090>** — select devices → *Simulate* (make sure to select *Direct to Q-PRIME core* in the Injection path)
 - **<http://localhost:8080>** — watch the results live
 
 > **Apple Silicon / ARM64:** copy `.env.example` to `.env` and uncomment `EDGEX_ARCH=-arm64` first (EdgeX publishes separate arm64 images; everything else is multi-arch).
