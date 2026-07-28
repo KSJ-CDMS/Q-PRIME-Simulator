@@ -222,6 +222,12 @@ The core service degrades gracefully: no MongoDB → in-memory store; no EdgeX �
 
 ---
 
+## 👤 Authors & Contributors
+
+**Kanaka Sai Jagarlamudi** — Western Sydney University
+
+Contributions are welcome — please open an issue or pull request on [github.com/KSJ-CDMS/Q-PRIME](https://github.com/KSJ-CDMS/Q-PRIME).
+
 ## 📖 Citation
 
 If you use Q-PRIME in your research, please cite:
