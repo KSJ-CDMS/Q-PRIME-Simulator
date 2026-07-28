@@ -1,0 +1,372 @@
+# =============================================================================
+# Q-PRIME - one-command deployment
+#
+#   docker compose up -d
+#
+# Brings up the complete stack:
+#   EdgeX Foundry 3.1 (Napa)  ->  eKuiper rules engine  ->  Q-PRIME core
+#   -> MongoDB edge store / cloud tier (simulated, or real AWS via .env)
+#   + Results Dashboard (:8080) + Device Simulator (:8090) + EdgeX UI (:4000)
+#
+# Apple Silicon / ARM64 hosts: set EDGEX_ARCH=-arm64 in .env (EdgeX publishes
+# separate arm64 images). Everything else is multi-arch.
+# =============================================================================
+
+name: qprime
+
+services:
+  # ---------------------------------------------------------------- EdgeX ---
+  consul:
+    command: ["agent", "-ui", "-bootstrap", "-server", "-client", "0.0.0.0"]
+    container_name: edgex-core-consul
+    hostname: edgex-core-consul
+    image: hashicorp/consul:1.16.2
+    networks: [qprime-network]
+    ports:
+      - "127.0.0.1:8500:8500"
+    restart: always
+    volumes:
+      - consul-config:/consul/config
+      - consul-data:/consul/data
+
+  database:
+    container_name: edgex-redis
+    hostname: edgex-redis
+    image: redis:7.0.14-alpine
+    networks: [qprime-network]
+    ports:
+      - "127.0.0.1:6379:6379"
+    restart: always
+    volumes:
+      - db-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  core-common-config-bootstrapper:
+    container_name: edgex-core-common-config-bootstrapper
+    hostname: edgex-core-common-config-bootstrapper
+    image: edgexfoundry/core-common-config-bootstrapper${EDGEX_ARCH:-}:3.1.0
+    depends_on:
+      consul:
+        condition: service_started
+      database:
+        condition: service_healthy
+    environment:
+      EDGEX_SECURITY_SECRET_STORE: "false"
+      ALL_SERVICES_DATABASE_HOST: edgex-redis
+      ALL_SERVICES_MESSAGEBUS_HOST: edgex-redis
+      ALL_SERVICES_REGISTRY_HOST: edgex-core-consul
+      APP_SERVICES_CLIENTS_CORE_METADATA_HOST: edgex-core-metadata
+      DEVICE_SERVICES_CLIENTS_CORE_METADATA_HOST: edgex-core-metadata
+    networks: [qprime-network]
+
+  core-metadata:
+    container_name: edgex-core-metadata
+    hostname: edgex-core-metadata
+    image: edgexfoundry/core-metadata${EDGEX_ARCH:-}:3.1.0
+    depends_on:
+      consul:
+        condition: service_started
+      database:
+        condition: service_healthy
+      core-common-config-bootstrapper:
+        condition: service_started
+    environment:
+      EDGEX_SECURITY_SECRET_STORE: "false"
+      SERVICE_HOST: edgex-core-metadata
+    networks: [qprime-network]
+    ports:
+      - "59881:59881"
+    restart: always
+
+  core-data:
+    container_name: edgex-core-data
+    hostname: edgex-core-data
+    image: edgexfoundry/core-data${EDGEX_ARCH:-}:3.1.0
+    depends_on:
+      consul:
+        condition: service_started
+      core-metadata:
+        condition: service_started
+      database:
+        condition: service_healthy
+    environment:
+      EDGEX_SECURITY_SECRET_STORE: "false"
+      SERVICE_HOST: edgex-core-data
+    networks: [qprime-network]
+    ports:
+      - "59880:59880"
+    restart: always
+
+  core-command:
+    container_name: edgex-core-command
+    hostname: edgex-core-command
+    image: edgexfoundry/core-command${EDGEX_ARCH:-}:3.1.0
+    depends_on:
+      consul:
+        condition: service_started
+      core-metadata:
+        condition: service_started
+      database:
+        condition: service_healthy
+    environment:
+      EDGEX_SECURITY_SECRET_STORE: "false"
+      SERVICE_HOST: edgex-core-command
+    networks: [qprime-network]
+    ports:
+      - "127.0.0.1:59882:59882"
+    restart: always
+
+  support-notifications:
+    container_name: edgex-support-notifications
+    hostname: edgex-support-notifications
+    image: edgexfoundry/support-notifications${EDGEX_ARCH:-}:3.1.0
+    depends_on:
+      consul:
+        condition: service_started
+      database:
+        condition: service_healthy
+    environment:
+      EDGEX_SECURITY_SECRET_STORE: "false"
+      SERVICE_HOST: edgex-support-notifications
+    networks: [qprime-network]
+    ports:
+      - "127.0.0.1:59860:59860"
+    restart: always
+
+  support-scheduler:
+    container_name: edgex-support-scheduler
+    hostname: edgex-support-scheduler
+    image: edgexfoundry/support-scheduler${EDGEX_ARCH:-}:3.1.0
+    depends_on:
+      consul:
+        condition: service_started
+      database:
+        condition: service_healthy
+    environment:
+      EDGEX_SECURITY_SECRET_STORE: "false"
+      SERVICE_HOST: edgex-support-scheduler
+      INTERVALACTIONS_SCRUBAGED_HOST: edgex-core-data
+      INTERVALACTIONS_SCRUBPUSHED_HOST: edgex-core-data
+    networks: [qprime-network]
+    ports:
+      - "127.0.0.1:59861:59861"
+    restart: always
+
+  app-rules-engine:
+    container_name: edgex-app-rules-engine
+    hostname: edgex-app-rules-engine
+    image: edgexfoundry/app-service-configurable${EDGEX_ARCH:-}:3.1.0
+    depends_on:
+      consul:
+        condition: service_started
+      core-data:
+        condition: service_started
+    environment:
+      EDGEX_SECURITY_SECRET_STORE: "false"
+      EDGEX_PROFILE: rules-engine
+      SERVICE_HOST: edgex-app-rules-engine
+    networks: [qprime-network]
+    ports:
+      - "127.0.0.1:59701:59701"
+    restart: always
+
+  rules-engine:
+    container_name: edgex-kuiper
+    hostname: edgex-kuiper
+    image: lfedge/ekuiper:1.11.4-alpine
+    depends_on:
+      database:
+        condition: service_healthy
+      app-rules-engine:
+        condition: service_started
+    environment:
+      CONNECTION__EDGEX__REDISMSGBUS__PORT: "6379"
+      CONNECTION__EDGEX__REDISMSGBUS__PROTOCOL: redis
+      CONNECTION__EDGEX__REDISMSGBUS__SERVER: edgex-redis
+      CONNECTION__EDGEX__REDISMSGBUS__TYPE: redis
+      EDGEX__DEFAULT__PORT: "6379"
+      EDGEX__DEFAULT__PROTOCOL: redis
+      EDGEX__DEFAULT__SERVER: edgex-redis
+      EDGEX__DEFAULT__TOPIC: edgex/rules-events
+      EDGEX__DEFAULT__TYPE: redis
+      KUIPER__BASIC__CONSOLELOG: "true"
+      KUIPER__BASIC__RESTPORT: "59720"
+    networks: [qprime-network]
+    ports:
+      - "127.0.0.1:59720:59720"
+    restart: always
+    volumes:
+      - kuiper-data:/kuiper/data
+      - kuiper-etc:/kuiper/etc
+      - kuiper-log:/kuiper/log
+      - kuiper-plugins:/kuiper/plugins
+
+  device-rest:
+    container_name: edgex-device-rest
+    hostname: edgex-device-rest
+    image: edgexfoundry/device-rest${EDGEX_ARCH:-}:3.1.0
+    depends_on:
+      consul:
+        condition: service_started
+      core-data:
+        condition: service_started
+      core-metadata:
+        condition: service_started
+    environment:
+      EDGEX_SECURITY_SECRET_STORE: "false"
+      SERVICE_HOST: edgex-device-rest
+    networks: [qprime-network]
+    ports:
+      - "59986:59986"
+    restart: always
+
+  edgex-ui:
+    container_name: edgex-ui-go
+    hostname: edgex-ui-go
+    image: edgexfoundry/edgex-ui${EDGEX_ARCH:-}:3.1.0
+    environment:
+      EDGEX_SECURITY_SECRET_STORE: "false"
+      SERVICE_HOST: edgex-ui-go
+    networks: [qprime-network]
+    ports:
+      - "4000:4000"
+    restart: always
+
+  # ------------------------------------------------------ MQTT for devices ---
+  mosquitto:
+    container_name: qprime-mosquitto
+    hostname: mosquitto
+    image: eclipse-mosquitto:2.0.18
+    networks: [qprime-network]
+    ports:
+      - "1883:1883"
+    restart: always
+    volumes:
+      - ./edgex/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+
+  mqtt-bridge:
+    container_name: qprime-mqtt-bridge
+    build: ./edgex/mqtt-bridge
+    depends_on:
+      - mosquitto
+      - device-rest
+    environment:
+      MQTT_BROKER: mosquitto
+      MQTT_PORT: "1883"
+      MQTT_TOPICS: "#"
+      EDGEX_DEVICE_REST_URL: http://edgex-device-rest:59986
+      EDGEX_CORE_DATA_URL: http://edgex-core-data:59880
+      EDGEX_METADATA_URL: http://edgex-core-metadata:59881
+    networks: [qprime-network]
+    restart: always
+
+  # ------------------------------------------------------------- Q-PRIME ---
+  mongodb:
+    container_name: qprime-mongodb
+    hostname: qprime-mongodb
+    image: mongo:7.0
+    networks: [qprime-network]
+    ports:
+      - "127.0.0.1:27017:27017"
+    restart: always
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ping:1}).ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  qprime-core:
+    container_name: qprime-core
+    hostname: qprime-core
+    build: ./services/core
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    environment:
+      MONGO_URI: mongodb://qprime-mongodb:27017
+      MONGO_DB_NAME: ${MONGO_DB_NAME:-qprime}
+      MONGO_STREAM_COLLECTION: ${MONGO_STREAM_COLLECTION:-edge_sensor_data}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_ACCESS_SECRET: ${AWS_ACCESS_SECRET:-}
+      KINESIS_STREAM_NAME: ${KINESIS_STREAM_NAME:-edgex-devices}
+    networks: [qprime-network]
+    ports:
+      - "5005:5005"
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:5005/api/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  qprime-dashboard:
+    container_name: qprime-dashboard
+    hostname: qprime-dashboard
+    build: ./services/dashboard
+    depends_on:
+      qprime-core:
+        condition: service_healthy
+    environment:
+      QPRIME_CORE_URL: http://qprime-core:5005
+    networks: [qprime-network]
+    ports:
+      - "8080:8080"
+    restart: always
+
+  qprime-simulator:
+    container_name: qprime-simulator
+    hostname: qprime-simulator
+    build: ./services/simulator
+    depends_on:
+      qprime-core:
+        condition: service_healthy
+    environment:
+      QPRIME_CORE_URL: http://qprime-core:5005
+      EDGEX_DEVICE_REST_URL: http://edgex-device-rest:59986
+      EDGEX_METADATA_URL: http://edgex-core-metadata:59881
+      SIM_DEFAULT_TARGET: auto
+    networks: [qprime-network]
+    ports:
+      - "8090:8090"
+    restart: always
+
+  qprime-provision:
+    container_name: qprime-provision
+    build: ./edgex/provision
+    depends_on:
+      core-metadata:
+        condition: service_started
+      rules-engine:
+        condition: service_started
+      qprime-core:
+        condition: service_healthy
+    environment:
+      EDGEX_METADATA_URL: http://edgex-core-metadata:59881
+      EKUIPER_URL: http://edgex-kuiper:59720
+      QPRIME_INGEST_URL: http://qprime-core:5005/api/all_streams
+    networks: [qprime-network]
+    volumes:
+      - ./edgex/profiles:/profiles:ro
+    restart: "no"
+
+networks:
+  qprime-network:
+    name: qprime-network
+    driver: bridge
+
+volumes:
+  consul-config:
+  consul-data:
+  db-data:
+  kuiper-data:
+  kuiper-etc:
+  kuiper-log:
+  kuiper-plugins:
+  mongo-data:

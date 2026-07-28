@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Q-PRIME Simulator</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<script src="chart.umd.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="logo">Q‑PRIME</span>
+    <span class="subtitle">IoT Device Simulator</span>
+  </div>
+  <div class="statusbar">
+    <span id="badge-core" class="badge off">Core: …</span>
+    <span id="badge-edgex" class="badge off">EdgeX: …</span>
+    <span id="badge-cloud" class="badge off">Cloud: …</span>
+    <a id="dashboard-link" class="btn ghost" href="#" target="_blank">Open Results Dashboard ↗</a>
+  </div>
+</header>
+
+<main>
+  <!-- ================= Devices ================= -->
+  <section class="panel">
+    <h2>1 · Select IoT devices</h2>
+    <p class="hint">The first six devices reproduce the experimental testbed from the paper. Click a card to enable it, then expand <em>settings</em> to shape its Quality‑of‑Context.</p>
+    <div id="device-grid" class="device-grid"></div>
+  </section>
+
+  <!-- ================= Weights ================= -->
+  <section class="panel">
+    <h2>2 · Criteria weights <span class="tag">temporal · content · privacy</span></h2>
+    <p class="hint">Choose how Q‑PRIME weighs temporal QoC, content QoC and privacy when scoring Edge vs Cloud. Apply pushes the weights to the live pipeline (used for both simulated and real device data).</p>
+    <div class="tabs" id="weight-tabs">
+      <button class="tab active" data-mode="per_sensor">Per‑sensor (paper)</button>
+      <button class="tab" data-mode="global_direct">Direct weights</button>
+      <button class="tab" data-mode="global_ahp">AHP pairwise matrix</button>
+    </div>
+
+    <div id="mode-per_sensor" class="mode-pane">
+      <table class="table" id="per-sensor-table">
+        <thead><tr><th>Sensor stream</th><th>Temporal</th><th>Content</th><th>Privacy</th><th>Privacy weight P</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="hint">These are the per‑sensor weights used for the results in the paper. Edit cells and apply.</p>
+    </div>
+
+    <div id="mode-global_direct" class="mode-pane hidden">
+      <div class="sliders">
+        <label>Temporal <input type="range" id="w-temporal" min="0" max="100" value="33"><span id="w-temporal-val">0.33</span></label>
+        <label>Content <input type="range" id="w-spatial" min="0" max="100" value="33"><span id="w-spatial-val">0.33</span></label>
+        <label>Privacy <input type="range" id="w-privacy" min="0" max="100" value="34"><span id="w-privacy-val">0.34</span></label>
+      </div>
+      <p class="hint">Weights are normalised to sum to 1 and applied to <strong>every</strong> sensor stream.</p>
+    </div>
+
+    <div id="mode-global_ahp" class="mode-pane hidden">
+      <p class="hint">Answer three pairwise questions on Saaty's 1–9 scale; Q‑PRIME derives the weights with AHP and reports the consistency ratio (CR &lt; 0.10 is consistent).</p>
+      <div class="ahp-grid">
+        <label>Temporal vs Content
+          <select id="ahp-ts"></select>
+        </label>
+        <label>Temporal vs Privacy
+          <select id="ahp-tp"></select>
+        </label>
+        <label>Content vs Privacy
+          <select id="ahp-sp"></select>
+        </label>
+      </div>
+      <div id="ahp-result" class="ahp-result">
+        <div class="ahp-weights">
+          <div class="wchip">Temporal <b id="ahp-w-t">–</b></div>
+          <div class="wchip">Content <b id="ahp-w-s">–</b></div>
+          <div class="wchip">Privacy <b id="ahp-w-p">–</b></div>
+          <div class="wchip cr">CR <b id="ahp-cr">–</b> <span id="ahp-cr-flag"></span></div>
+        </div>
+        <canvas id="ahp-chart" height="90"></canvas>
+      </div>
+    </div>
+
+    <div class="row apply-row">
+      <div class="qoc-extra">
+        <label class="inline">Privacy floor <input type="number" id="privacy-floor" min="0" max="1" step="0.05" value="0"></label>
+        <label class="inline"><input type="checkbox" id="strict-all-pii"> Force Edge for all PII records</label>
+        <label class="inline">SLA mode
+          <select id="sla-mode"><option value="full">full</option><option value="cached">cached</option></select>
+        </label>
+      </div>
+      <button id="apply-weights" class="btn primary">Apply weights to Q‑PRIME</button>
+      <span id="apply-status" class="apply-status"></span>
+    </div>
+  </section>
+
+  <!-- ================= Simulate ================= -->
+  <section class="panel">
+    <h2>3 · Simulate</h2>
+    <div class="row sim-row">
+      <label class="inline">Injection path
+        <select id="sim-target">
+          <option value="auto">Auto (EdgeX if available)</option>
+          <option value="edgex">Through EdgeX (device‑rest)</option>
+          <option value="direct">Direct to Q‑PRIME core</option>
+        </select>
+      </label>
+      <button id="btn-simulate" class="btn primary big">▶ Simulate</button>
+      <button id="btn-stop" class="btn danger" disabled>■ Stop</button>
+      <button id="btn-reset" class="btn ghost" title="Clear all stored records and decisions">Reset data</button>
+    </div>
+    <div class="progress"><div id="progress-bar"></div><span id="progress-text"></span></div>
+
+    <div class="sim-results">
+      <div class="sim-log-wrap">
+        <h3>Live feed</h3>
+        <div id="sim-log" class="sim-log"></div>
+      </div>
+      <div class="sim-chart-wrap">
+        <h3>Placements (this session)</h3>
+        <canvas id="placement-chart" height="220"></canvas>
+        <p class="hint">Full metrics, QoC factors and sensitivity analysis live in the <a id="dashboard-link2" href="#" target="_blank">results dashboard ↗</a>.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Q‑PRIME · A Quality‑ and Privacy‑Aware Edge–Cloud Continuum Framework for IoT · research software release
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
