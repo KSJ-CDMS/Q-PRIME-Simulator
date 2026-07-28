@@ -150,6 +150,7 @@ h3 { margin: 8px 0; font-size: 1rem; color: var(--muted); }
 .log-line .t { color: #5b6d8f; margin-right: 8px; }
 
 footer { text-align: center; color: var(--muted); font-size: .78rem; padding: 18px; }
+.footer-author { margin-top: 4px; color: #5b6d8f; font-size: .72rem; }
 
 /* ---- dashboard additions ---- */
 nav.tabs { max-width: 1200px; margin: 18px auto 0; padding: 0 22px; }
