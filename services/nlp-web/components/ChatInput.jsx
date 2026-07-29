@@ -72,13 +72,13 @@ export default function ChatInput({
                                 >
                                     <ToggleGroupItem
                                         value="sql"
-                                        className="text-sm cursor-pointer data-[state=on]:bg-primary data-[state=on]:text-white"
+                                        className="flex-none min-w-fit px-3 whitespace-nowrap text-sm cursor-pointer data-[state=on]:bg-primary data-[state=on]:text-white"
                                     >
                                         SQL
                                     </ToggleGroupItem>
                                     <ToggleGroupItem
                                         value="natural"
-                                        className="text-sm cursor-pointer data-[state=on]:bg-primary data-[state=on]:text-white"
+                                        className="flex-none min-w-fit px-3 whitespace-nowrap text-sm cursor-pointer data-[state=on]:bg-primary data-[state=on]:text-white"
                                     >
                                         Natural
                                     </ToggleGroupItem>
@@ -102,7 +102,7 @@ export default function ChatInput({
                                             variant="default"
                                             value={value}
                                             title={label}
-                                            className="text-sm cursor-pointer data-[state=on]:bg-primary data-[state=on]:text-white"
+                                            className="flex-none min-w-fit px-3 whitespace-nowrap text-sm cursor-pointer data-[state=on]:bg-primary data-[state=on]:text-white"
                                         >
                                             {short}
                                         </ToggleGroupItem>

@@ -82,3 +82,15 @@ def simulator(simulator_module, monkeypatch):
     c.post("/api/stop")
     # let the worker threads notice the stop flag before the next test
     time.sleep(0.3)
+
+
+@pytest.fixture(scope="session")
+def nlp_modules():
+    """The AI/NLP service's SQL generator, loaded from services/nlp."""
+    nlp_dir = os.path.join(REPO_ROOT, "services", "nlp")
+    sys.path.insert(0, nlp_dir)
+    pytest.importorskip("rapidfuzz", reason="NLP service dependencies not installed")
+    pytest.importorskip("dateutil", reason="NLP service dependencies not installed")
+    import AINatural
+
+    return AINatural

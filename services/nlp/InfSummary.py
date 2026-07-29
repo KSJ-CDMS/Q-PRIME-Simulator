@@ -1006,8 +1006,9 @@ def nice_metric_sentence(rows: List[Dict[str, Any]], query: str) -> str:
         if dev == "camera":
             return f"The camera made detections {n} time{'s' if n != 1 else ''}{when}."
 
-        # generic count
-        return f"There were {n} {subject}{'s' if n != 1 else ''}{when}."
+        # generic count - `subject` may already be plural ("events")
+        plural = "" if (n == 1 or subject.endswith("s")) else "s"
+        return f"There were {n:,} {subject}{plural}{when}."
 
     # numeric metrics (avg/min/max/median/sum)
     val_str = f"{value:.2f}".rstrip("0").rstrip(".")
@@ -1109,7 +1110,18 @@ def summarize_for_api(
         }
 
     # 2) no domain keywords → treat as vague/gibberish
-    DOMAIN_HINTS = r"(misty|door|smoke|camera|temp|temperature|humidity|pressure|voltage|face|person|intruder|overview|latest|count|average|avg|yesterday|today|last|between|from|to)"
+    # Kept in step with AINatural.DOMAIN_TERMS: if the generator was willing
+    # to build a query for a question, the summariser must be willing to
+    # describe the rows it came back with.
+    DOMAIN_HINTS = (
+        r"(misty|robot|door|smoke|fire|alarm|camera|zed|drone|tello|thp|soil|moisture|heart|bpm|"
+        r"sensor|sensors|device|devices|gateway|"
+        r"temp|temperature|humidity|pressure|voltage|reading|readings|record|records|data|"
+        r"face|faces|person|people|intruder|event|events|activity|detection|detections|"
+        r"overview|summary|report|list|show|latest|recent|newest|"
+        r"count|total|number|average|avg|how many|"
+        r"yesterday|today|now|last|past|between|from|to|since|hour|hours|day|days|week|weeks|month|months)"
+    )
     if not re.search(DOMAIN_HINTS, qn):
         suggestions = [
             "Misty intruder detections last week",

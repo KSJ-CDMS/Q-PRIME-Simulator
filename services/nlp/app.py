@@ -134,7 +134,82 @@ def fetch_rows(sql: str, scope: str) -> Tuple[Dict[str, Any], List[Dict[str, Any
     )
 
 
-def summarize(rows: List[Dict[str, Any]], question: str, sql: str) -> str:
+def device_inventory_summary(rows: List[Dict[str, Any]]) -> Optional[str]:
+    """Answer for "which devices are active" / "list all devices".
+
+    Those queries group by device and have no timestamp column, which the
+    general summariser reads as a timeline starting at the epoch. The shape
+    is unambiguous, so describe it directly.
+    """
+    if not rows or len(rows) > 50:
+        return None
+    name_key = count_key = None
+    for key in rows[0]:
+        low = str(key).lower()
+        if name_key is None and low in ("device_name", "resource_device_name"):
+            name_key = key
+        elif count_key is None and low in ("events", "n", "count", "cnt", "event_count"):
+            count_key = key
+    if not name_key or not count_key:
+        return None
+    if not all(name_key in row and count_key in row for row in rows):
+        return None
+
+    try:
+        ranked = sorted(
+            ((str(r[name_key]), int(r[count_key])) for r in rows if r[name_key]),
+            key=lambda pair: -pair[1],
+        )
+    except (TypeError, ValueError):
+        return None
+    if not ranked:
+        return None
+
+    total = sum(count for _, count in ranked)
+    listed = ", ".join(f"{name} ({count:,})" for name, count in ranked[:10])
+    more = f" and {len(ranked) - 10} more" if len(ranked) > 10 else ""
+    devices = "device" if len(ranked) == 1 else "devices"
+    return f"{len(ranked)} {devices} reported {total:,} records: {listed}{more}."
+
+
+READING_UNITS = [
+    ("temperature", "°C"),
+    ("humidity", "%"),
+    ("pressure", " hPa"),
+    ("moisture_pct", "% moisture"),
+    ("smoke_ppm", " ppm smoke"),
+    ("bpm", " bpm"),
+]
+
+
+def latest_reading_summary(rows: List[Dict[str, Any]]) -> Optional[str]:
+    """Answer for "latest temperature reading" and friends.
+
+    A single telemetry row has no event to describe, so the generic
+    summariser can only report that one record exists. State the values.
+    """
+    if len(rows) != 1:
+        return None
+    row = {str(k).lower(): v for k, v in rows[0].items()}
+    parts = [
+        f"{name.replace('_pct', '').replace('_ppm', '')} {row[name]:g}{unit}"
+        for name, unit in READING_UNITS
+        if isinstance(row.get(name), (int, float)) and not isinstance(row.get(name), bool)
+    ]
+    if not parts:
+        return None
+
+    device = row.get("device_name") or row.get("resource_device_name")
+    when = row.get("ts")
+    where = f" from {device}" if device else ""
+    at = f" at {when}" if when else ""
+    return f"Latest reading{where}{at}: {', '.join(parts)}."
+
+
+def summarize(rows: List[Dict[str, Any]], question: str, sql: str) -> Any:
+    for shaped in (device_inventory_summary(rows), latest_reading_summary(rows)):
+        if shaped:
+            return {"ok": True, "text": shaped, "meta": {"rows_considered": len(rows)}}
     if USE_LLM_SUMMARY:
         try:
             import LLMInference
@@ -224,7 +299,32 @@ def query():
             )
 
         print(f"\n[nlp] processing ({scope}): {user_query}")
-        sql_query = AINatural.generate_sql(user_query, is_cloud=scope)
+        try:
+            sql_query = AINatural.generate_sql(user_query, is_cloud=scope)
+        except Exception as exc:
+            # The rule-based generator always produces SQL for a question, so
+            # this is a rejected hand-written statement - say so plainly
+            # rather than returning a server error.
+            print(f"[nlp] could not build a query: {exc}")
+            return (
+                jsonify(
+                    {
+                        "sql-query": None,
+                        "nl-query": user_query,
+                        "sensor-data": {"success": False, "result": [], "results": []},
+                        "inferred-results": summary_envelope(
+                            {"ok": False, "text": f"I could not turn that into a query: {exc}"},
+                            scope,
+                        ),
+                        "layer": scope,
+                        "scope": scope,
+                        "edge-count": 0,
+                        "cloud-count": 0,
+                        "status": True,
+                    }
+                ),
+                200,
+            )
         print(f"[nlp] generated SQL: {sql_query}")
 
         edge_count = cloud_count = 0

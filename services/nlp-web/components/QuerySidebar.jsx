@@ -5,17 +5,14 @@ import { IconTrash } from "@tabler/icons-react";
 import {
     Sidebar,
     SidebarHeader,
-    SidebarFooter,
     SidebarContent,
     SidebarMenu,
     SidebarMenuItem,
     SidebarMenuButton,
 } from "@/components/ui/sidebar";
 import { NavMain } from "@/components/NavMain";
-import { NavUser } from "@/components/NavUser";
 
 const data = {
-    user: { name: "IoT User", email: "user@sdclab.com", avatar: "" },
     navMain: [{ title: "Dashboard", url: "/" }],
 };
 
@@ -115,10 +112,6 @@ export function QuerySidebar({
                     ))}
                 </SidebarMenu>
             </SidebarContent>
-
-            <SidebarFooter>
-                <NavUser user={data.user} />
-            </SidebarFooter>
         </Sidebar>
     );
 }

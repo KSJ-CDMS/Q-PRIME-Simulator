@@ -5,7 +5,7 @@
 [![Docker](https://img.shields.io/badge/docker-one--command%20deploy-2496ED?logo=docker&logoColor=white)](#-quick-start)
 [![EdgeX Foundry](https://img.shields.io/badge/EdgeX%20Foundry-3.1%20Napa-blueviolet)](https://www.edgexfoundry.org/)
 [![Python](https://img.shields.io/badge/python-3.11-3776AB?logo=python&logoColor=white)](#)
-[![Tests](https://img.shields.io/badge/tests-54%20passing-2fbf71)](#-reproducing-the-papers-results)
+[![Tests](https://img.shields.io/badge/tests-96%20passing-2fbf71)](#-reproducing-the-papers-results)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 Q-PRIME decides — per record, in real time — whether IoT data should be stored at the **edge** or in the **cloud**, by scoring each record on five Quality-of-Context (QoC) factors (*timeliness, completeness, correctness, resolution, significance*) and combining them with **privacy awareness** through criteria weights that can be set directly or derived from an **AHP pairwise comparison matrix**.
@@ -37,13 +37,15 @@ One `docker compose up` brings up the **complete pipeline used in the paper**, b
 
 Every service also keeps its own port, unchanged from earlier releases: simulator `:8090`, assistant `:3000`, NLP API `:5500`, core API `:5005`.
 
+![Q-PRIME home page](docs/images/home.png)
+
 <p align="center">
   <img src="docs/images/dashboard_overview.png" width="49%" alt="Results dashboard overview">
   <img src="docs/images/simulator_devices.png" width="49%" alt="Device simulator">
 </p>
 <p align="center">
+  <img src="docs/images/assistant_chat.png" width="49%" alt="IoT assistant answering across the continuum">
   <img src="docs/images/dashboard_sensitivity.png" width="49%" alt="Sensitivity explorer">
-  <img src="docs/images/simulator_ahp.png" width="49%" alt="AHP pairwise weights">
 </p>
 
 ---
@@ -161,20 +163,62 @@ curl -G http://localhost:5005/api/all_streams \
 
 ## 🤖 The IoT assistant (AI/NLP application service)
 
-The application service from the paper ships with the stack: **<http://localhost:8080/assistant/>** (`services/nlp-web`, Next.js) talking to **`services/nlp`** (Flask, `:5500`).
+The application service from the paper ships with the stack: **<http://localhost:8080/assistant/>** (`services/nlp-web`, Next.js) talking to **`services/nlp`** (Flask, `:5500`). Ask a question in plain English; the service turns it into SQL, runs it across the continuum, and writes the answer back in words.
 
-- **Natural language → SQL.** `AINatural.py` maps a question onto the deployment's devices, events and time expressions and emits Presto SQL. Ask *“how many door events today”*, *“latest temperature reading”*, *“average temperature in the last 2 hours”*, *“show me the latest sensor activity”*.
-- **Answers span the continuum.** The generated SQL targets the `continuum` view, so a record the decision engine *“sent to cloud (simulated)”* is just as reachable as one kept at the edge. The answer names the split.
-- **No LLM required.** Summaries come from the rule-based `InfSummary`. A local Ollama is opt-in:
+![IoT assistant chat](docs/images/assistant_chat.png)
 
-  ```bash
-  docker compose --profile llm up -d
-  docker compose --profile llm exec ollama ollama pull qwen2.5:7b-instruct-q4_K_M
-  # then set USE_LLM_SUMMARY=1 in .env and: docker compose up -d qprime-nlp
-  ```
-- **No AWS.** The assistant's sensor cards and charts used to query Athena directly; they now read the same continuum API.
+Every answer ends with the **tier split** — `(590 records: 333 edge, 257 cloud)` — so it is visible at a glance that the reply drew on both sides of the placement decision. **Converted SQL** shows the statement that was generated, and **View raw data** the rows it returned.
 
-The data-source selector defaults to **Continuum (edge + cloud)**, with *Edge only* and *Cloud only* available as filters.
+### How a question becomes an answer
+
+```text
+"how many door events today"
+   │
+   ├─ AINatural.py    → device aliases, event vocabulary, time expressions
+   │                    → SELECT COUNT(*) FROM qprime.continuum
+   │                      WHERE resource.device_name IN ('LabDoorSensor_1', …)
+   │                        AND "timestamp" >= …            (Presto/Athena SQL)
+   │
+   ├─ Q-PRIME core    → transpile to DuckDB, run over edge_store ∪ cloud_store
+   │                    → rows + edge_count / cloud_count
+   │
+   └─ InfSummary.py   → "The door was opened 590 times today
+                         (590 records: 333 edge, 257 cloud)."
+```
+
+**No model download, no GPU, no network.** SQL generation is rule-based — device/event/time templates with fuzzy matching, plus a deterministic fallback so an unrecognised question still produces a sensible query rather than an error. Summaries are rule-based too. A local LLM is strictly optional:
+
+```bash
+docker compose --profile llm up -d ollama                       # or: make llm
+docker compose --profile llm exec ollama ollama pull qwen2.5:7b-instruct-q4_K_M
+# then in .env:  USE_LLM_SUMMARY=1   (nicer prose)
+#                USE_LLM_SQL=1       (model gets first attempt at unmatched questions)
+docker compose up -d qprime-nlp
+```
+
+With the profile off — the default — nothing is downloaded and every question is still answered.
+
+### Things to ask
+
+| Question | Answer shape |
+|---|---|
+| *how many door events today* | a count, with the tier split |
+| *latest temperature reading* | the actual reading: temperature, humidity, pressure |
+| *average temperature today* / *…in the last 2 hours* | an aggregate over the window |
+| *which devices are active* / *list all devices* | device inventory with per-device record counts |
+| *what happened in the last hour* | the most recent records |
+| *any smoke alarms today*, *who was seen by misty* | filtered event history |
+
+Greetings and gibberish are recognised as such and answered with suggestions instead of a query.
+
+### The sensor dashboard
+
+The assistant's landing page is a live sensor dashboard over the same continuum data — cards for the current readings and a per-device activity chart:
+
+![IoT assistant sensor dashboard](docs/images/assistant_dashboard.png)
+
+- **No AWS.** These cards and charts used to query Athena directly and needed credentials to show anything. They now read the core's continuum API, so they work out of the box.
+- The data-source selector defaults to **Continuum (edge + cloud)**, with *Edge only* and *Cloud only* available as filters — the same three scopes as the chat toggle.
 
 ---
 
@@ -228,8 +272,8 @@ The eKuiper rule `qprime_forward` picks every record off the EdgeX message bus a
 ## 🔬 Reproducing the paper's results
 
 ```bash
-# 54 unit + integration tests (placements, AHP weights & CR, privacy, API,
-# continuum querying, simulator run modes)
+# 96 unit + integration tests (placements, AHP weights & CR, privacy, API,
+# continuum querying, NL->SQL generation, simulator run modes)
 pip install -r services/core/requirements.txt pytest
 python -m pytest tests/ -v
 

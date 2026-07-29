@@ -42,6 +42,15 @@ except Exception:
 # ---------- Config ----------
 MODEL = os.getenv("MODEL", "qwen2.5:7b-instruct-q4_K_M")
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434")
+
+# The LLM is an optional accelerator, never a requirement: Q-PRIME ships
+# without one, so SQL generation must succeed on the rule-based path alone.
+# Set USE_LLM_SQL=1 (with `docker compose --profile llm up -d`) to let an
+# unmatched question be routed to the model first.
+USE_LLM_SQL = os.getenv("USE_LLM_SQL", "").strip().lower() in ("1", "true", "yes")
+
+# Rows returned by open-ended questions ("what happened in the last hour").
+DEFAULT_ROW_LIMIT = int(os.getenv("NL_ROW_LIMIT", "200"))
 LOCAL_TZ_NAME = os.getenv("LOCAL_TZ_NAME", "Australia/Sydney")
 EPOCH_SCALE = os.getenv("EPOCH_SCALE", "s").lower().strip()
 
@@ -52,9 +61,24 @@ CONTINUUM_TABLE = (
     os.getenv("CONTINUUM_TABLE") or os.getenv("ATHENA_TABLE") or "continuum"
 )
 
-# ---- Actionability gate: avoid sending chit-chat to Athena -------------------
-# --- Minimal gate to avoid hitting Athena on gibberish ---
+# ---- Actionability gate: avoid querying the continuum on chit-chat ----------
 GREETINGS = (r"\bhi\b|\bhello\b|\bhey\b|\bthanks\b|\bthank you\b|^\?$",)
+
+# Anything naming a device, a measurement, an event, a quantity or a time is
+# worth a query - the generator always produces *some* SQL for these, so a
+# question does not have to match a hand-written template to be answered.
+DOMAIN_TERMS = re.compile(
+    r"\b("
+    r"misty|robot|door|doors|smoke|fire|alarm|camera|zed|drone|tello|thp|soil|moisture|"
+    r"heart|bpm|sensor|sensors|device|devices|gateway|"
+    r"intruder|face|faces|person|people|event|events|activity|detection|detections|"
+    r"temperature|temp|humidity|pressure|reading|readings|record|records|data|"
+    r"avg|average|count|total|how\s+many|number\s+of|list|show|give\s+me|"
+    r"latest|recent|newest|summary|overview|"
+    r"last|past|today|yesterday|now|hour|hours|day|days|week|weeks|month|months|between|since"
+    r")\b",
+    re.I,
+)
 
 
 def is_actionable(text: str) -> bool:
@@ -75,12 +99,7 @@ def is_actionable(text: str) -> bool:
         "misty",
     }:
         return False
-    return bool(
-        re.search(
-            r"\b(misty|door|smoke|camera|intruder|face|temperature|avg|count|latest|summary|overview|last|today|yesterday)\b",
-            t,
-        )
-    )
+    return bool(DOMAIN_TERMS.search(t))
 
 
 # ---------- Identifier quoting ----------
@@ -1148,15 +1167,27 @@ def try_single_device_template(
             f"LIMIT 1;"
         )
 
+    if device in ("TemperatureSensor", "PressureSensor", "HumiditySensor"):
+        # telemetry devices carry no event - return the readings instead
+        return (
+            f'SELECT {ts_expr()} AS ts, "timestamp", resource.device_name, '
+            f"contextvalue.temperature, contextvalue.humidity, contextvalue.pressure\n"
+            f"FROM {get_table_fqn()}\n"
+            f"WHERE {dev_pred}{th}\n"
+            f'ORDER BY "timestamp" DESC\n'
+            f"LIMIT {DEFAULT_ROW_LIMIT};"
+        )
+
     if device in ("Door Sensor", "LabDoorSensor", "LabDoorSensor_1", "LabDoorSensor_2"):
         return (
-            f"SELECT {ts_expr()} AS ts, resource.device_name, COALESCE(contextvalue.event,'') AS contextvalue_event\n"
+            f"SELECT {ts_expr()} AS ts, resource.device_name, COALESCE(contextvalue.event,'') AS event\n"
             f"FROM {get_table_fqn()}\n"
             f"WHERE {dev_pred}{th}{event_clause}\n"
             f"ORDER BY ts;"
         )
     return (
-        f"SELECT {ts_expr()} AS ts, resource.device_name, COALESCE(contextvalue.event,'') AS contextvalue.event, COALESCE(contextvalue.person,'') AS contextvalue.person\n"
+        f"SELECT {ts_expr()} AS ts, resource.device_name, "
+        f"COALESCE(contextvalue.event,'') AS event, COALESCE(contextvalue.person,'') AS person\n"
         f"FROM {get_table_fqn()}\n"
         f"WHERE {dev_pred}{th}{event_clause}\n"
         f"ORDER BY ts;"
@@ -1798,6 +1829,62 @@ def try_overview_all_template(user: str) -> Optional[str]:
     return None
 
 
+def try_generic_fallback(user: str, time_hint: Optional[Dict[str, int]]) -> str:
+    """Answer anything the hand-written templates did not recognise.
+
+    The original app sent these to a local LLM and failed outright when none
+    was running. Q-PRIME ships without a model, so the last resort is
+    deterministic instead: read whatever intent *is* present - a device, a
+    time window, a counting or listing verb - and build a query from it.
+    Worst case that is "the most recent records", which is a defensible
+    answer to an open question and lets the summariser describe the data.
+    """
+    t = normalize_device_aliases(user or "").lower()
+    raw = (user or "").lower()
+
+    where = []
+
+    # device, if one was named
+    for canon, aliases in DEVICE_ALIASES.items():
+        if re.search(rf"\b{re.escape(canon.lower())}\b", t) or any(
+            re.search(rf"\b{re.escape(a.lower())}\b", raw) for a in aliases
+        ):
+            where.append(devices_predicate_for(canon))
+            break
+
+    # time window, if one was expressed
+    if time_hint:
+        where.append(f'"timestamp" >= {time_hint["start_epoch"]}')
+        where.append(f'"timestamp" <  {time_hint["end_epoch"]}')
+
+    clause = ("\nWHERE " + "\n  AND ".join(where)) if where else ""
+
+    wants_count = bool(re.search(r"\b(count|how\s+many|number\s+of|total)\b", raw))
+    wants_devices = bool(
+        re.search(r"\b(device|devices|sensor|sensors)\b", raw)
+        and re.search(r"\b(list|which|what|show|all|active|reporting)\b", raw)
+    )
+
+    if wants_devices:
+        return (
+            f"SELECT resource.device_name, COUNT(*) AS events\n"
+            f"FROM {get_table_fqn()}{clause}\n"
+            f"GROUP BY resource.device_name\n"
+            f"ORDER BY events DESC;"
+        )
+
+    if wants_count:
+        return f"SELECT COUNT(*) AS n\nFROM {get_table_fqn()}{clause};"
+
+    return (
+        f'SELECT {ts_expr()} AS ts, "timestamp", resource.device_name, '
+        f"contextvalue.event, contextvalue.person\n"
+        f"FROM {get_table_fqn()}{clause}\n"
+        f'ORDER BY "timestamp" DESC\n'
+        f"LIMIT {DEFAULT_ROW_LIMIT};"
+    )
+
+
 import shlex, subprocess
 
 
@@ -1904,13 +1991,32 @@ def generate_sql(user_query: str, is_cloud=None) -> str:
             raise RuntimeError(f"Unsafe/invalid SQL: {err}")
         return sql
 
-    # --- LLM fallback: accept ONLY {"sql": "..."} ---
+    # --- Optional LLM pass: accept ONLY {"sql": "..."} ---
+    # Off by default. Q-PRIME ships without a model, so a question that no
+    # template recognised must still be answered - the deterministic
+    # fallback below does that, and the model only ever gets a chance to do
+    # better first.
+    if USE_LLM_SQL:
+        sql2 = _generate_sql_with_llm(qtext, time_hint_local)
+        if sql2:
+            return sql2
+        print("[Info] LLM unavailable or unusable; using the rule-based fallback")
+
+    sql = try_generic_fallback(qtext, time_hint_local)
+    if not sql.strip().endswith(";"):
+        sql = sql.strip() + ";"
+    err = validate_sql(sql)
+    if err:
+        raise RuntimeError(f"Unsafe/invalid SQL: {err}")
+    return sql
+
+
+def _generate_sql_with_llm(qtext: str, time_hint_local) -> Optional[str]:
+    """Ask the local model for SQL. Returns None if it cannot deliver."""
     msgs = build_messages_llm(qtext, time_hint_local)
     raw = call_ollama(msgs)
     if raw is None:
-        raise RuntimeError(
-            "Local model unavailable. Try a simpler query or one of the special patterns."
-        )
+        return None
 
     obj = try_json(raw)
     attempts = 0
@@ -1929,7 +2035,7 @@ def generate_sql(user_query: str, is_cloud=None) -> str:
         obj = try_json(raw)
     sql2 = extract_sql_only(obj)
     if sql2 is None:
-        raise RuntimeError("Model did not return JSON with a 'sql' string.")
+        return None
 
     # Post-process + validate
     sql2 = re.sub(r"\bFROM\b\s+\S+\.\S+", f"FROM {get_table_fqn()}", sql2, flags=re.I)
@@ -1939,9 +2045,8 @@ def generate_sql(user_query: str, is_cloud=None) -> str:
     sql2 = patch_time_hint(sql2, time_hint_local)
     if not sql2.endswith(";"):
         sql2 += ";"
-    err = validate_sql(sql2)
-    if err:
-        raise RuntimeError(f"Unsafe/invalid SQL: {err}")
+    if validate_sql(sql2):
+        return None  # unusable - fall back to the deterministic generator
     return sql2
 
 

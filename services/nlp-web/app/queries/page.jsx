@@ -53,7 +53,8 @@ export default function QueriesPage() {
     const [activeChatId, setActiveChatId] = useState(null);
     // the whole edge-cloud continuum, unless the user filters to one tier
     const [dataScope, setDataScope] = useState(DEFAULT_SCOPE);
-    const [queryType, setQueryType] = useState("sql");
+    // natural language is the default; SQL is for people who want it
+    const [queryType, setQueryType] = useState("natural");
 
     // Delete modal state
     const [deleteModalOpen, setDeleteModalOpen] = useState(false);
