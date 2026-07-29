@@ -100,6 +100,7 @@ h3 { margin: 8px 0; font-size: 1rem; color: var(--muted); }
 }
 .tab.active { color: var(--text); border-color: var(--accent); background: rgba(79,140,255,.12); }
 .mode-pane.hidden { display: none; }
+.device-settings .count-field.hidden { display: none; }
 
 .table { width: 100%; border-collapse: collapse; font-size: .85rem; }
 .table th, .table td { border-bottom: 1px solid var(--border); padding: 8px 10px; text-align: left; }
@@ -132,6 +133,9 @@ h3 { margin: 8px 0; font-size: 1rem; color: var(--muted); }
 .sim-row { margin-bottom: 12px; }
 .progress { position: relative; height: 22px; background: var(--panel2); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin-bottom: 16px; }
 #progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .4s; }
+/* continuous runs have no end to progress towards - show that it is live */
+#progress-bar.streaming { background: repeating-linear-gradient(115deg, var(--accent) 0 14px, var(--accent2) 14px 28px); background-size: 200% 100%; animation: streaming 1.4s linear infinite; }
+@keyframes streaming { from { background-position: 0 0; } to { background-position: -56px 0; } }
 #progress-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: .75rem; color: var(--text); }
 
 .sim-results { display: grid; grid-template-columns: 1.4fr 1fr; gap: 20px; }

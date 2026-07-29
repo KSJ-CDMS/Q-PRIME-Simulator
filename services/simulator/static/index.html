@@ -18,6 +18,7 @@
     <span id="badge-core" class="badge off">Core: …</span>
     <span id="badge-edgex" class="badge off">EdgeX: …</span>
     <span id="badge-cloud" class="badge off">Cloud: …</span>
+    <a id="home-link" class="btn ghost" href="../">⌂ Home</a>
     <a id="dashboard-link" class="btn ghost" href="#" target="_blank">Open Results Dashboard ↗</a>
   </div>
 </header>
@@ -98,6 +99,12 @@
   <section class="panel">
     <h2>3 · Simulate</h2>
     <div class="row sim-row">
+      <label class="inline">Mode
+        <select id="sim-mode">
+          <option value="continuous">Continuous (until Stop)</option>
+          <option value="fixed">Fixed count</option>
+        </select>
+      </label>
       <label class="inline">Injection path
         <select id="sim-target">
           <option value="auto">Auto (EdgeX if available)</option>

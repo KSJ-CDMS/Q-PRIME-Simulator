@@ -13,13 +13,24 @@ const state = {
   seenLogTs: 0,
 };
 
-const dashUrl = `${location.protocol}//${location.hostname}:8080`;
+/* ---------------------------------------------------------------- helpers */
+/* Base path of this UI. It is served both at the root (direct port) and
+   under the Q-PRIME gateway (http://localhost:8080/simulator/), so every
+   request is made relative to wherever the page itself lives. */
+const BASE = location.pathname.replace(/[^/]*$/, "");
+const url = (path) => BASE + String(path).replace(/^\//, "");
+
+/* The Home link only makes sense behind the Q-PRIME gateway. */
+if (BASE === "/") $("#home-link")?.remove();
+
+/* The results dashboard: "../dashboard/" behind the Q-PRIME gateway, its own
+   port when this page is opened directly. */
+const dashUrl = BASE === "/" ? `${location.protocol}//${location.hostname}:8080/dashboard/` : "../dashboard/";
 $("#dashboard-link").href = dashUrl;
 $("#dashboard-link2").href = dashUrl;
 
-/* ---------------------------------------------------------------- helpers */
 async function api(path, opts) {
-  const r = await fetch(path, Object.assign({ headers: { "Content-Type": "application/json" } }, opts));
+  const r = await fetch(url(path), Object.assign({ headers: { "Content-Type": "application/json" } }, opts));
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
   return r.json();
 }
@@ -45,7 +56,7 @@ function deviceCard(dev) {
     <div class="device-desc">${dev.description}</div>
     <button class="settings-toggle" type="button">⚙ settings</button>
     <div class="device-settings">
-      <label>Records <input type="number" class="s-count" value="20" min="1" max="5000"></label>
+      <label class="count-field">Records <input type="number" class="s-count" value="20" min="1" max="5000"></label>
       <label>Interval (ms) <input type="number" class="s-interval" value="800" min="50" step="50"></label>
       <label>Extra latency (ms) — hurts timeliness <input type="range" class="s-latency" min="0" max="5000" step="100" value="0"><span class="s-latency-v">0</span></label>
       <label>Drop fields (%) — hurts completeness <input type="range" class="s-drop" min="0" max="80" value="0"><span class="s-drop-v">0</span></label>
@@ -88,7 +99,7 @@ function collectSpecs() {
     const pf = card.querySelector(".s-privfilter").value;
     specs.push({
       id: dev.id,
-      count: +card.querySelector(".s-count").value || 20,
+      count: continuousMode() ? null : +card.querySelector(".s-count").value || 20,
       interval_ms: +card.querySelector(".s-interval").value || 800,
       extra_latency_ms: +card.querySelector(".s-latency").value || 0,
       drop_field_pct: +card.querySelector(".s-drop").value || 0,
@@ -264,13 +275,31 @@ function renderPlacements() {
   }
 }
 
+/* Continuous is the default: devices stream until Stop is pressed. */
+function continuousMode() {
+  return ($("#sim-mode")?.value || "continuous") === "continuous";
+}
+
+function syncModeUi() {
+  const streaming = continuousMode();
+  document.querySelectorAll(".count-field").forEach((el) => {
+    el.classList.toggle("hidden", streaming);
+  });
+}
+
+$("#sim-mode")?.addEventListener("change", syncModeUi);
+
 $("#btn-simulate").addEventListener("click", async () => {
   const specs = collectSpecs();
   if (!specs.length) { alert("Select at least one device first."); return; }
   try {
     await api("/api/simulate", {
       method: "POST",
-      body: JSON.stringify({ devices: specs, target: $("#sim-target").value }),
+      body: JSON.stringify({
+        devices: specs,
+        target: $("#sim-target").value,
+        continuous: continuousMode(),
+      }),
     });
     state.placements = { edge: 0, cloud: 0, both: 0 };
     renderPlacements();
@@ -322,11 +351,22 @@ async function poll() {
       $("#badge-cloud").className = `badge ${real ? "on" : "sim"}`;
       $("#badge-cloud").textContent = `Cloud: ${real ? "AWS (real)" : "simulated"}`;
     }
-    const pct = st.total ? Math.min(100, Math.round((100 * st.sent) / st.total)) : 0;
+    const streaming = st.total == null;
+    const pct = streaming ? (st.running ? 100 : 0)
+                          : (st.total ? Math.min(100, Math.round((100 * st.sent) / st.total)) : 0);
     $("#progress-bar").style.width = pct + "%";
-    $("#progress-text").textContent = st.running
-      ? `${st.sent}/${st.total} records (${st.target})`
-      : st.sent ? `done — ${st.sent}/${st.total} records sent` : "idle";
+    $("#progress-bar").classList.toggle("streaming", streaming && st.running);
+    if (st.running) {
+      $("#progress-text").textContent = streaming
+        ? `${st.sent} records sent · ${st.rate_per_s} rec/s (${st.target})`
+        : `${st.sent}/${st.total} records (${st.target})`;
+    } else if (st.sent) {
+      $("#progress-text").textContent = streaming
+        ? `stopped — ${st.sent} records sent`
+        : `done — ${st.sent}/${st.total} records sent`;
+    } else {
+      $("#progress-text").textContent = "idle";
+    }
     $("#btn-simulate").disabled = st.running;
     $("#btn-stop").disabled = !st.running;
     renderLog(st.log || []);
@@ -351,6 +391,7 @@ async function poll() {
   state.catalog = cat.devices;
   const grid = $("#device-grid");
   state.catalog.forEach((dev) => grid.appendChild(deviceCard(dev)));
+  syncModeUi();
 
   try {
     state.config = await api("/core/api/config");

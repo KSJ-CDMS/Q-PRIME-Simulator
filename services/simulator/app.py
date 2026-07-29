@@ -7,6 +7,8 @@ connected to the Q-PRIME stack. It lets users:
 - tune per-device rate, count and QoC degradation knobs,
 - set the criteria weights directly OR through an AHP pairwise matrix,
 - click **Simulate** and watch records flow through EdgeX into Q-PRIME,
+  either **continuously** (the default - devices keep streaming until Stop
+  is pressed, like real deployments) or for a fixed number of records,
 - see per-record outcomes, including "sent to cloud (simulated)" when no
   real cloud credentials are configured.
 
@@ -41,7 +43,16 @@ app = Flask(__name__, static_folder="static")
 _log: deque = deque(maxlen=500)
 _log_lock = threading.Lock()
 _run_lock = threading.Lock()
-_run_state: Dict[str, Any] = {"running": False, "run_id": 0, "stop": False, "sent": 0, "total": 0, "target": None}
+_run_state: Dict[str, Any] = {
+    "running": False,
+    "run_id": 0,
+    "stop": False,
+    "sent": 0,
+    "total": None,  # None while streaming continuously
+    "target": None,
+    "continuous": True,
+    "started_ms": None,
+}
 _registered_devices = set()
 
 
@@ -135,12 +146,22 @@ def post_direct(record: dict, dev_label: str) -> Dict[str, Any]:
 
 
 # --------------------------------------------------------------- sim engine
-def _device_worker(run_id: int, spec: Dict[str, Any], target: str):
+def _spec_count(spec: Dict[str, Any], continuous: bool) -> Optional[int]:
+    """How many records this device sends; ``None`` means "until Stop"."""
+    if continuous or spec.get("continuous"):
+        return None
+    raw = spec.get("count", 20)
+    if raw is None:
+        return None
+    return max(1, int(raw))
+
+
+def _device_worker(run_id: int, spec: Dict[str, Any], target: str, continuous: bool):
     dev = devcat.CATALOG_BY_ID.get(spec["id"])
     if not dev:
         log_event("error", f"Unknown device id: {spec['id']}")
         return
-    count = int(spec.get("count", 20))
+    count = _spec_count(spec, continuous)
     interval_ms = max(50, int(spec.get("interval_ms", 1000)))
     knobs = {
         "inject_pii": bool(spec.get("inject_pii", dev["pii_capable"])),
@@ -153,9 +174,12 @@ def _device_worker(run_id: int, spec: Dict[str, Any], target: str):
         "device_name": spec.get("device_name"),
     }
     label = dev["label"]
-    for i in range(count):
+    i = 0
+    while count is None or i < count:
         if _run_state["stop"] or _run_state["run_id"] != run_id:
             break
+        i += 1
+        progress = f"record {i}" if count is None else f"record {i}/{count}"
         record = devcat.make_record(spec["id"], knobs)
         record["_source"] = f"simulator-{target}"
         try:
@@ -163,7 +187,7 @@ def _device_worker(run_id: int, spec: Dict[str, Any], target: str):
                 result = post_via_edgex(record, label)
                 log_event(
                     "sent",
-                    f"{dev['icon']} {label}: record {i+1}/{count} → EdgeX device-rest",
+                    f"{dev['icon']} {label}: {progress} → EdgeX device-rest",
                     device=label,
                     path="edgex",
                 )
@@ -179,7 +203,7 @@ def _device_worker(run_id: int, spec: Dict[str, Any], target: str):
                     where = "🏠 stored at edge"
                 log_event(
                     "decision",
-                    f"{dev['icon']} {label}: record {i+1}/{count} → {decision} — {where}",
+                    f"{dev['icon']} {label}: {progress} → {decision} — {where}",
                     device=label,
                     decision=decision,
                     cloud_mode=cloud_mode,
@@ -192,13 +216,22 @@ def _device_worker(run_id: int, spec: Dict[str, Any], target: str):
                 _run_state["sent"] += 1
         except Exception as exc:
             log_event("error", f"{label}: send failed: {exc}", device=label)
-        time.sleep(interval_ms / 1000.0)
+        # sleep in slices so Stop takes effect promptly even at slow rates
+        remaining = interval_ms / 1000.0
+        while remaining > 0:
+            if _run_state["stop"] or _run_state["run_id"] != run_id:
+                return
+            slice_s = min(0.1, remaining)
+            time.sleep(slice_s)
+            remaining -= slice_s
 
 
-def _run_simulation(run_id: int, specs: List[Dict[str, Any]], target: str):
+def _run_simulation(run_id: int, specs: List[Dict[str, Any]], target: str, continuous: bool):
     threads = []
     for spec in specs:
-        t = threading.Thread(target=_device_worker, args=(run_id, spec, target), daemon=True)
+        t = threading.Thread(
+            target=_device_worker, args=(run_id, spec, target, continuous), daemon=True
+        )
         t.start()
         threads.append(t)
     for t in threads:
@@ -206,7 +239,7 @@ def _run_simulation(run_id: int, specs: List[Dict[str, Any]], target: str):
     with _run_lock:
         if _run_state["run_id"] == run_id:
             _run_state["running"] = False
-    log_event("info", "Simulation run finished")
+    log_event("info", f"Simulation run finished ({_run_state['sent']} records sent)")
 
 
 # ---------------------------------------------------------------------- api
@@ -220,11 +253,16 @@ def api_status():
     core = core_health()
     with _log_lock:
         recent = list(_log)[-100:]
+    started_ms = _run_state.get("started_ms")
+    elapsed_s = ((int(time.time() * 1000) - started_ms) / 1000.0) if started_ms else 0.0
     return jsonify(
         {
             "running": _run_state["running"],
             "sent": _run_state["sent"],
-            "total": _run_state["total"],
+            "total": _run_state["total"],  # None in continuous mode
+            "continuous": _run_state["continuous"],
+            "elapsed_s": round(elapsed_s, 1),
+            "rate_per_s": round(_run_state["sent"] / elapsed_s, 2) if elapsed_s > 0.5 else 0.0,
             "target": _run_state["target"],
             "core_connected": core is not None,
             "core": core,
@@ -260,6 +298,19 @@ def api_simulate():
     if target == "direct" and core_health() is None:
         return jsonify({"error": "Q-PRIME core is not reachable"}), 503
 
+    # Continuous is the default: devices keep streaming until Stop is
+    # pressed. A caller that gives every device an explicit record count
+    # (the original API) still gets a bounded run.
+    continuous = body.get("continuous")
+    if continuous is None and "count" in body:
+        continuous = body["count"] is None
+    if continuous is None:
+        continuous = any(s.get("count") is None for s in specs)
+    continuous = bool(continuous)
+
+    counts = [_spec_count(s, continuous) for s in specs]
+    total = None if any(c is None for c in counts) else sum(counts)
+
     with _run_lock:
         if _run_state["running"]:
             return jsonify({"error": "a simulation is already running"}), 409
@@ -267,16 +318,25 @@ def api_simulate():
         _run_state["stop"] = False
         _run_state["run_id"] += 1
         _run_state["sent"] = 0
-        _run_state["total"] = sum(int(s.get("count", 20)) for s in specs)
+        _run_state["total"] = total
+        _run_state["continuous"] = total is None
+        _run_state["started_ms"] = int(time.time() * 1000)
         _run_state["target"] = target
         run_id = _run_state["run_id"]
 
-    log_event(
-        "info",
-        f"Simulation started: {len(specs)} device(s), {_run_state['total']} records, path={target}",
+    how_many = "streaming until stopped" if total is None else f"{total} records"
+    log_event("info", f"Simulation started: {len(specs)} device(s), {how_many}, path={target}")
+    threading.Thread(
+        target=_run_simulation, args=(run_id, specs, target, continuous), daemon=True
+    ).start()
+    return jsonify(
+        {
+            "status": "started",
+            "target": target,
+            "total": total,
+            "continuous": total is None,
+        }
     )
-    threading.Thread(target=_run_simulation, args=(run_id, specs, target), daemon=True).start()
-    return jsonify({"status": "started", "target": target, "total": _run_state["total"]})
 
 
 @app.route("/api/stop", methods=["POST"])
@@ -284,8 +344,9 @@ def api_stop():
     with _run_lock:
         _run_state["stop"] = True
         _run_state["running"] = False
-    log_event("info", "Simulation stopped by user")
-    return jsonify({"status": "stopped"})
+        sent = _run_state["sent"]
+    log_event("info", f"Simulation stopped by user after {sent} record(s)")
+    return jsonify({"status": "stopped", "sent": sent})
 
 
 # --------------------------------------------------- proxy to Q-PRIME core
