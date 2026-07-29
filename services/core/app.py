@@ -6,6 +6,12 @@ Edge/Cloud placement using criteria weights + privacy, stores the record in
 the decided tier, and logs a fully-explained decision document for the
 dashboard.
 
+``/api/all_streams`` carries both halves of that contract:
+
+- ``POST`` ingests a context record (the pipeline above);
+- ``GET``  answers SQL over the **whole edge-cloud continuum** - the query
+  API the AI/NLP application service (``services/nlp``) talks to.
+
 Run standalone:  python app.py            (listens on :5005)
 In Docker:       see services/core/Dockerfile
 """
@@ -14,6 +20,7 @@ import csv
 import io
 import json
 import os
+import threading
 import time
 
 from dotenv import load_dotenv
@@ -21,10 +28,12 @@ from flask import Flask, Response, jsonify, request
 
 from qprime import __version__
 from qprime import ahp as ahp_mod
+from qprime import athena as athena_mod
 from qprime import decision as decision_mod
 from qprime import metrics as metrics_mod
 from qprime import sla as sla_mod
 from qprime.config import runtime_config
+from qprime.continuum import QueryError, mirror
 from qprime.storage import flatten_payload, now_ms, stores
 
 load_dotenv()
@@ -32,6 +41,18 @@ load_dotenv()
 app = Flask(__name__)
 
 START_MS = now_ms()
+
+REBUILD_LIMIT = int(os.getenv("QPRIME_MIRROR_REBUILD_LIMIT", "50000"))
+
+
+def _rebuild_mirror():
+    try:
+        stores.rebuild_mirror(limit=REBUILD_LIMIT)
+    except Exception as exc:  # pragma: no cover - best effort at start-up
+        print(f"[core] continuum mirror rebuild skipped: {exc}")
+
+
+threading.Thread(target=_rebuild_mirror, daemon=True).start()
 
 
 @app.after_request
@@ -64,6 +85,8 @@ def health():
             "storage_backend": stores.backend,
             "cloud_mode": "real" if stores.cloud.real else "simulated",
             "counts": stores.counts(),
+            "continuum_query": mirror.available,
+            "athena_query": athena_mod.enabled(),
         }
     )
 
@@ -86,10 +109,17 @@ def _unwrap(payload):
     return payload
 
 
-@app.route("/api/all_streams", methods=["POST", "OPTIONS"])
-def stream_ingest():
+@app.route("/api/all_streams", methods=["GET", "POST", "OPTIONS"])
+def all_streams():
+    """Ingest a context record (POST) or query the continuum (GET)."""
     if request.method == "OPTIONS":
         return ("", 204)
+    if request.method == "GET":
+        return stream_query()
+    return stream_ingest()
+
+
+def stream_ingest():
     t0 = time.perf_counter()
     try:
         data = _unwrap(request.get_json(force=True, silent=False))
@@ -118,8 +148,7 @@ def stream_ingest():
             stores.edge_insert(flat)
         if decision in ("Cloud", "Both"):
             cloud_mode, cloud_ok, _detail = stores.cloud.send(flat)
-            if cloud_mode == "simulated":
-                stores.cloud_sim_insert(flat)
+            stores.cloud_insert(flat, simulated=(cloud_mode == "simulated"))
 
         # 4) Log the decision for the dashboard
         processing_ms = (time.perf_counter() - t0) * 1000.0
@@ -158,6 +187,79 @@ def stream_ingest():
     except Exception as exc:
         print(f"[ingest] error: {exc}")
         return jsonify({"error": "ingest failed", "details": str(exc)}), 500
+
+
+# -------------------------------------------------------------------- query
+# The AI/NLP service targets one tier only when the user explicitly asks for
+# it; everything else - including no preference at all - spans the continuum.
+SCOPE_ALIASES = {
+    "true": "cloud", "1": "cloud", "cloud": "cloud", "yes": "cloud",
+    "false": "edge", "0": "edge", "edge": "edge", "no": "edge",
+}
+
+
+def query_scope(raw) -> str:
+    return SCOPE_ALIASES.get(str(raw).strip().lower(), "continuum")
+
+
+def stream_query():
+    """SQL over the edge-cloud continuum.
+
+    Params: ``query`` (Presto/Athena SQL), ``isCloud``
+    (``true`` | ``false`` | ``hybrid`` | ``continuum``, default continuum),
+    ``query_timestamp`` (ms, echoed back).
+    """
+    sql = (request.args.get("query") or "").strip()
+    scope = query_scope(request.args.get("isCloud"))
+    try:
+        query_timestamp = int(request.args.get("query_timestamp") or now_ms())
+    except (TypeError, ValueError):
+        query_timestamp = now_ms()
+
+    envelope = {
+        "query": sql,
+        "query_timestamp": query_timestamp,
+        "results": [],
+        "edge_count": 0,
+        "cloud_count": 0,
+        "scope": scope,
+    }
+    if not sql:
+        envelope["error"] = "missing 'query' parameter"
+        envelope["response_timestamp"] = now_ms()
+        return jsonify(envelope), 400
+
+    try:
+        result = mirror.query(sql, scope)
+    except QueryError as exc:
+        envelope["error"] = str(exc)
+        envelope["response_timestamp"] = now_ms()
+        return jsonify(envelope), 400
+    except Exception as exc:
+        print(f"[query] error: {exc}")
+        envelope["error"] = f"query failed: {exc}"
+        envelope["response_timestamp"] = now_ms()
+        return jsonify(envelope), 500
+
+    results = result["results"]
+    cloud_count = result["cloud_count"]
+    # A real cloud tier keeps its records off this machine - reach for them.
+    if scope in ("continuum", "cloud") and athena_mod.enabled():
+        remote = athena_mod.query(sql)
+        results = results + remote
+        cloud_count += len(remote)
+
+    envelope.update(
+        {
+            "results": results,
+            "edge_count": result["edge_count"],
+            "cloud_count": cloud_count,
+            "count": len(results),
+            "executed_sql": result["executed_sql"],
+            "response_timestamp": now_ms(),
+        }
+    )
+    return jsonify(envelope)
 
 
 # ------------------------------------------------------------------- config

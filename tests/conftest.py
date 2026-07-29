@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 import sys
@@ -5,7 +6,9 @@ import time
 
 import pytest
 
-CORE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "services", "core")
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CORE_DIR = os.path.join(REPO_ROOT, "services", "core")
+SIMULATOR_DIR = os.path.join(REPO_ROOT, "services", "simulator")
 sys.path.insert(0, CORE_DIR)
 
 # Force the in-memory store for tests (no MongoDB needed)
@@ -42,3 +45,40 @@ def client():
     stores.reset()
     sla_mod.reset_baselines()
     runtime_config.reload()
+
+
+@pytest.fixture(scope="session")
+def simulator_module():
+    """The simulator service, loaded under its own module name.
+
+    Both services have an ``app.py``; importing them by that name would make
+    the second one shadow the first.
+    """
+    sys.path.insert(0, SIMULATOR_DIR)
+    spec = importlib.util.spec_from_file_location(
+        "qprime_simulator_app", os.path.join(SIMULATOR_DIR, "app.py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["qprime_simulator_app"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture()
+def simulator(simulator_module, monkeypatch):
+    """Simulator with the network stubbed out: records are counted, not sent."""
+    sent = []
+    monkeypatch.setattr(simulator_module, "core_health", lambda: {"status": "ok"})
+    monkeypatch.setattr(simulator_module, "edgex_up", lambda: False)
+    monkeypatch.setattr(
+        simulator_module,
+        "post_direct",
+        lambda record, label: sent.append(record) or {"path": "direct", "decision": "Edge"},
+    )
+    simulator_module.app.config["TESTING"] = True
+    with simulator_module.app.test_client() as c:
+        c.sent = sent
+        yield c
+    c.post("/api/stop")
+    # let the worker threads notice the stop flag before the next test
+    time.sleep(0.3)
