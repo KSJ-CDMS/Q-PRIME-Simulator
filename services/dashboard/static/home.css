@@ -1,0 +1,51 @@
+/* Q-PRIME gateway landing page - extends the dashboard theme in style.css */
+
+main.home { max-width: 1180px; margin: 0 auto; padding: 28px 24px 8px; }
+
+.hero { margin-bottom: 26px; }
+.hero h1 {
+  margin: 0 0 8px; font-size: 1.9rem; font-weight: 800; letter-spacing: 0.2px;
+  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.hero p { margin: 0; color: var(--muted); max-width: 78ch; line-height: 1.6; }
+
+.cards {
+  display: grid; gap: 16px; margin-bottom: 26px;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+.card {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 18px; text-decoration: none; color: inherit;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+  transition: transform .15s ease, border-color .15s ease, background .15s ease;
+}
+.card:hover {
+  transform: translateY(-3px);
+  border-color: var(--accent);
+  background: var(--panel2);
+}
+.card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.card-icon { font-size: 1.7rem; line-height: 1; }
+.card h2 { margin: 2px 0 0; font-size: 1.1rem; }
+.card p { margin: 0; color: var(--muted); font-size: 0.9rem; line-height: 1.55; flex: 1; }
+.card-go { color: var(--accent); font-size: 0.88rem; font-weight: 600; }
+
+.home-facts { max-width: none; }
+.facts {
+  display: grid; gap: 14px; margin: 4px 0 14px;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
+.fact {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 14px 16px; background: var(--panel2);
+  border: 1px solid var(--border); border-radius: 12px;
+}
+.fact-value { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fact-label { color: var(--muted); font-size: 0.82rem; }
+
+main.home code {
+  background: var(--panel2); border: 1px solid var(--border);
+  border-radius: 5px; padding: 1px 5px; font-size: 0.85em;
+}

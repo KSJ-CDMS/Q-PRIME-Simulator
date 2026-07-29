@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Q-PRIME</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="home.css">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="logo">Q‑PRIME</span>
+    <span class="subtitle">A Quality‑ and Privacy‑Aware Edge–Cloud Continuum Framework for IoT</span>
+  </div>
+  <div class="statusbar">
+    <span id="badge-core" class="badge off">Core: …</span>
+    <span id="badge-store" class="badge">store: …</span>
+    <span id="badge-cloud" class="badge">cloud: …</span>
+  </div>
+</header>
+
+<main class="home">
+  <section class="hero">
+    <h1>One pipeline, four views</h1>
+    <p>
+      Records arrive from real devices through EdgeX or from the simulator, are scored on five
+      Quality‑of‑Context factors, and are placed at the <strong>edge</strong> or in the
+      <strong>cloud</strong>. Everything below reads the same live pipeline.
+    </p>
+  </section>
+
+  <section class="cards" id="cards">
+    <a class="card" href="dashboard/">
+      <div class="card-top">
+        <span class="card-icon">📊</span>
+        <span class="badge off" data-health="dashboard">checking…</span>
+      </div>
+      <h2>Results Dashboard</h2>
+      <p>Live placements, QoC factors, decision scores, privacy leakage, sensitivity replay,
+         performance and CSV export.</p>
+      <span class="card-go">Open dashboard →</span>
+    </a>
+
+    <a class="card" href="simulator/">
+      <div class="card-top">
+        <span class="card-icon">🕹️</span>
+        <span class="badge off" data-health="simulator">checking…</span>
+      </div>
+      <h2>Device Simulator</h2>
+      <p>Pick devices from the paper's testbed, shape their Quality‑of‑Context, set weights
+         directly or via AHP, and stream records continuously until you stop.</p>
+      <span class="card-go">Open simulator →</span>
+    </a>
+
+    <a class="card" href="assistant">
+      <div class="card-top">
+        <span class="card-icon">🤖</span>
+        <span class="badge off" data-health="assistant">checking…</span>
+      </div>
+      <h2>IoT Assistant — NLP</h2>
+      <p>Ask questions in plain English. Answers are read across the <em>whole</em> edge–cloud
+         continuum and report how many records came from each tier.</p>
+      <span class="card-go">Open assistant →</span>
+    </a>
+
+    <a class="card" id="edgex-card" href="http://localhost:4000" target="_blank" rel="noopener">
+      <div class="card-top">
+        <span class="card-icon">🧩</span>
+        <span class="badge off" data-health="edgex">checking…</span>
+      </div>
+      <h2>EdgeX Console</h2>
+      <p>Devices, profiles and the eKuiper rules engine of the underlying EdgeX Foundry 3.1
+         platform that feeds Q‑PRIME.</p>
+      <span class="card-go">Open EdgeX ↗</span>
+    </a>
+  </section>
+
+  <section class="panel home-facts">
+    <h2>Live pipeline</h2>
+    <div class="facts">
+      <div class="fact"><span class="fact-value" id="fact-decisions">–</span><span class="fact-label">decisions logged</span></div>
+      <div class="fact"><span class="fact-value" id="fact-edge">–</span><span class="fact-label">records at the edge</span></div>
+      <div class="fact"><span class="fact-value" id="fact-cloud">–</span><span class="fact-label">records in the cloud tier</span></div>
+      <div class="fact"><span class="fact-value" id="fact-query">–</span><span class="fact-label">continuum SQL</span></div>
+    </div>
+    <p class="hint">
+      Direct ports stay available: dashboard <code>:8080</code>, simulator <code>:8090</code>,
+      assistant <code>:3000</code>, NLP API <code>:5500</code>, core API <code>:5005</code>.
+    </p>
+  </section>
+</main>
+
+<footer>
+  Q‑PRIME · A Quality‑ and Privacy‑Aware Edge–Cloud Continuum Framework for IoT · research software release
+  <div class="footer-author">Kanaka Sai Jagarlamudi · Western Sydney University</div>
+</footer>
+
+<script src="home.js"></script>
+</body>
+</html>
