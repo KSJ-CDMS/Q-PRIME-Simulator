@@ -1,6 +1,6 @@
 # Dashboard metrics guide
 
-Open <http://localhost:8080>. All charts update live (2.5 s polling) from the
+Open <http://localhost:8080/dashboard/>. All charts update live (2.5 s polling) from the
 core decision log; they cover both simulator traffic and real device traffic.
 
 ## Overview

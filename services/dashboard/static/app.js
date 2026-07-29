@@ -23,8 +23,23 @@ function upsertChart(id, cfg) {
   }
 }
 
+/* Base path of this UI. It is served both at the root (direct port) and
+   under the Q-PRIME gateway (http://localhost:8080/dashboard/), so every
+   request is made relative to wherever the page itself lives. */
+const BASE = location.pathname.replace(/[^/]*$/, "");
+const url = (path) => BASE + String(path).replace(/^\//, "");
+
+/* The Home link only makes sense behind the Q-PRIME gateway. */
+if (BASE === "/") $("#home-link")?.remove();
+
+/* Sibling UI: "../<name>/" behind the Q-PRIME gateway, its own port when
+   this page is opened directly. */
+function siblingUrl(name, port) {
+  return BASE === "/" ? `${location.protocol}//${location.hostname}:${port}` : `../${name}/`;
+}
+
 async function api(path, opts) {
-  const r = await fetch(path, Object.assign({ headers: { "Content-Type": "application/json" } }, opts));
+  const r = await fetch(url(path), Object.assign({ headers: { "Content-Type": "application/json" } }, opts));
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
   return r.json();
 }
@@ -290,10 +305,9 @@ $("#btn-reset").addEventListener("click", async () => {
 (async function init() {
   try {
     const cfg = await api("/api/ui-config");
-    const simUrl = cfg.simulator_url || `${location.protocol}//${location.hostname}:8090`;
-    $("#sim-link").href = simUrl;
+    $("#sim-link").href = cfg.simulator_url || siblingUrl("simulator", 8090);
   } catch (e) {
-    $("#sim-link").href = `${location.protocol}//${location.hostname}:8090`;
+    $("#sim-link").href = siblingUrl("simulator", 8090);
   }
   refresh();
 })();
