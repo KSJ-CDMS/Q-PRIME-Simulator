@@ -54,6 +54,20 @@ header {
 .badge.on { color: var(--green); border-color: rgba(47, 191, 113, .4); }
 .badge.off { color: var(--red); border-color: rgba(229, 72, 77, .35); }
 
+.head-right { display: flex; align-items: center; gap: 12px; }
+.dash-link {
+  padding: 5px 11px;
+  border-radius: 20px;
+  font-size: .8rem;
+  border: 1px solid var(--border);
+  background: var(--panel2);
+  color: var(--accent);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.dash-link:hover { border-color: var(--accent); }
+.dash-link.hidden { display: none; }
+
 main { max-width: 1200px; margin: 0 auto; padding: 22px; }
 .panel {
   background: var(--panel);

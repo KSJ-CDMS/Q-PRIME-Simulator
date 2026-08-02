@@ -1,112 +1,218 @@
-# Q-PRIME Data Simulator
+# Q-PRIME
 
-A standalone, Dockerized IoT data simulator. It generates realistic context
-records and sends each record directly to one configurable external HTTP
-endpoint.
+**A Quality- and Privacy-Aware Edge–Cloud Continuum Framework for Internet of Things Applications**
 
-This data simulator can be used to simulate iot sensor data for testing the [Q-PRIME](https://github.com/JahedulAnowar/Q-PRIME-2026) paper implementation.
+[![Docker](https://img.shields.io/badge/docker-one--command%20deploy-2496ED?logo=docker&logoColor=white)](#-quick-start)
+[![Python](https://img.shields.io/badge/python-3.11-3776AB?logo=python&logoColor=white)](#)
+[![No config](https://img.shields.io/badge/config-none%20required-2fbf71)](#-quick-start)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-## Quick Start
+Q-PRIME decides — per record, in real time — whether IoT data should be stored at the
+**edge** or in the **cloud**. Every record is scored on five Quality-of-Context (QoC)
+factors (*timeliness, completeness, correctness, resolution, significance*) and combined
+with **privacy awareness** through criteria weights that can be set per sensor, globally,
+or derived from an **AHP pairwise comparison matrix**.
 
-1. Start the external (Q-PRIME) application. If it is running on your Docker
-   host, use `host.docker.internal` in the simulator URL.
-2. Copy the example environment file and adjust the destination if needed:
+This repository is the research software release accompanying the paper:
 
-   ```bash
-   cp .env.example .env
-   ```
+> K. S. Jagarlamudi *et al.*, “A Quality- and Privacy-Aware Edge–Cloud Continuum Framework
+> for Internet of Things Applications”, *IEEE Access* (under review), 2026.
 
-3. Start the simulator:
+A machine-readable citation is in [CITATION.cff](CITATION.cff).
 
-   ```bash
-   docker compose up --build -d
-   ```
+---
 
-4. Open <http://localhost:8090>.
-5. In the UI, set the destination URL(Q-PRIME app) and start a run.
+## ✨ What you get
 
-If you change `.env`, recreate the simulator container so the updated values
-are loaded:
+One command — **no configuration, no `.env`, no source edits** — brings up a working
+edge–cloud continuum you can drive from a browser:
+
+| Component | URL | What it does |
+|---|---|---|
+| 📊 **Results Dashboard** | <http://localhost:8080> | Live analytics: placements, QoC factors, decision scores, privacy leakage, weight-sensitivity replay, pipeline timing, CSV export |
+| 🕹️ **Device Simulator** | <http://localhost:8090> | Pick devices from the paper's testbed, shape their data quality, press **Simulate** |
+| ⚙️ **Q-PRIME Core** | <http://localhost:5005> | QoC evaluation → placement decision → tiered storage + decision log (REST API) |
+| 🗄️ MongoDB (edge tier) | `localhost:27017` | Edge storage, as in the paper's deployment |
+
+The simulator is pre-wired to the core service, so pressing **Simulate** is the only step
+between `docker compose up` and live results.
+
+<p align="center">
+  <img src="docs/images/simulator.png" width="49%" alt="Device simulator">
+  <img src="docs/images/dashboard_overview.png" width="49%" alt="Results dashboard overview">
+</p>
+
+---
+
+## 📈 The results you get
+
+Below is an actual run of this stack — 345 records across all ten simulated devices,
+produced entirely by the steps in [Quick start](#-quick-start).
+
+**Placement.** Records split **235 edge / 110 cloud**. Placement is per record, not per
+device: the door sensors send some records to each tier depending on the QoC each record
+happens to carry.
+
+**Privacy.** 154 of the 345 records carried synthetic PII. Under the paper's default
+per-sensor weights, **0 of them reached the cloud** — a 0.0% leak rate.
+
+<p align="center">
+  <img src="docs/images/dashboard_privacy.png" width="70%" alt="Privacy analytics: 154 PII records, 0 leaked to cloud">
+</p>
+
+**Why the weights matter.** The Sensitivity Explorer re-places every logged record under
+different criteria weights without re-ingesting anything. Replaying the same 345 records
+with **content-only weights** (temporal 0, content 1, privacy 0) changes **205 placements**
+and leaks **124 PII records** to the cloud — the privacy term is what prevents this.
+
+<p align="center">
+  <img src="docs/images/dashboard_sensitivity.png" width="70%" alt="Weight sensitivity replay">
+</p>
+
+**Cost of the decision.** Scoring, deciding, and logging a record took **1.18 ms on
+average** (p50 1.07 ms, p95 2.33 ms) on a laptop — small enough to sit in the ingest path.
+
+> Numbers come from one local run and will vary with your hardware and the quality knobs
+> you set in the simulator. They illustrate the behaviour the framework produces; they are
+> not a substitute for the paper's reported experiments.
+
+---
+
+## 🚀 Quick start
+
+Requirements: Docker ≥ 24 with Compose v2. No other setup.
 
 ```bash
-docker compose up --build -d --force-recreate
+git clone https://github.com/KSJ-CDMS/Q-PRIME.git
+cd Q-PRIME
+docker compose up -d --build
 ```
 
-If [Q-PRIME](https://github.com/JahedulAnowar/Q-PRIME-2026) running directly on the Docker host:
+Then:
 
-```ini
-SIM_TARGET_URL=http://host.docker.internal:5005/api/ingest
+1. Open **<http://localhost:8090>** — the destination is already filled in.
+2. Click a few device cards to enable them, then press **▶ Simulate**.
+3. Open **<http://localhost:8080>** (or the *Results dashboard* link in the simulator
+   header) and watch the placements arrive.
+
+To stop: `docker compose down` — add `-v` to also wipe stored records.
+
+There is **nothing to configure**. Service URLs, ports, and the database connection are
+baked into [docker-compose.yml](docker-compose.yml) and resolved over the internal Docker
+network. [.env.example](.env.example) exists only for the optional AWS credentials
+described under **The cloud tier** below.
+
+### Make targets
+
+```bash
+make up      # build and start everything
+make logs    # follow logs from every service
+make down    # stop
+make clean   # stop and wipe stored records
 ```
 
-For a remote application, use its complete public or private HTTP endpoint:
+---
 
-```ini
-SIM_TARGET_URL=https://edge.example.org/api/ingest
-```
+## 🧠 How Q-PRIME decides
 
-Any HTTP `2xx` response counts as a successful delivery. Network failures and
-non-`2xx` responses appear in the simulator's delivery log. Records are not
-retried automatically, preventing unintended duplicate events.
+Every ingested record flows through:
 
-## First Successful Run
+1. **QoC / SLA evaluation** — five factor scores in `[0, 1]`:
+   - *timeliness*: `1 − latency/threshold`, with per-stream latency thresholds,
+   - *completeness*: fraction of schema-expected fields present,
+   - *correctness*: type and range checks,
+   - *resolution*: derived from the record's reported refresh rate,
+   - *significance*: event-content heuristic — heartbeat and status events score low.
+2. **Privacy accounting** — PII detection (person identities, names, SSNs, person
+   detections) and a per-sensor privacy weight `P ∈ [0, 1]`.
+3. **Placement decision** — criteria weights combine the factors:
 
-Use this flow if you are setting everything up for the first time:
+   ```text
+   QoC_temporal = mean(timeliness, resolution)
+   QoC_content  = mean(completeness, correctness, significance)
 
-1. Confirm the external application responds to a manual request first.
-
-   ```bash
-   curl -X POST http://localhost:5005/api/ingest \
-     -H 'Content-Type: application/json' \
-     -d '{
-       "contextAttribute": "door",
-       "contextValue": {"event": "opened"},
-       "resource": {"device_id": "door-1", "device_name": "Door 1"},
-       "refreshRate": 1000,
-       "timestamp": 1785312000000
-     }'
+   S_edge  = w_temporal · QoC_temporal + w_privacy · P
+   S_cloud = w_content  · QoC_content
    ```
 
-1. Put the same destination into `.env` or the UI.
-1. Start the simulator with Docker.
-1. Open the UI and run one device with a small record count, such as `1`.
-1. Confirm the UI shows `HTTP 200` and the receiving app receives the record.
+   The record goes to the **Edge** if `S_edge > S_cloud`, the **Cloud** if
+   `S_cloud > S_edge`, and **Both** on a tie. A record carrying `privacy_filter: strict`
+   bypasses scoring and is pinned to the edge.
 
-## What the simulator controls
+4. **Tiered storage + decision log** — edge records land in MongoDB; cloud records go to
+   AWS Kinesis when credentials are configured, otherwise to a local simulated cloud
+   collection. Every decision is logged with its full explanation — scores, weights,
+   consistency ratio, PII flags — and that log is what the dashboard reads.
 
-The browser UI provides:
+<p align="center">
+  <img src="docs/images/dashboard_qoc.png" width="49%" alt="QoC factor scores over time">
+  <img src="docs/images/dashboard_decisions.png" width="49%" alt="Per-record decision log">
+</p>
 
-- A catalog of testbed and example IoT devices
-- Continuous streaming until stopped or a fixed record count
-- Independent record intervals for each device
-- Artificial timestamp latency
-- Random missing fields
-- Invalid values and types
-- Reported refresh rate
-- Low-significance heartbeat events
-- Synthetic person identities for capable devices
-- The `privacy_filter` value sent to the external application
-- Delivered, failed, and attempted counters with a live log
+### Criteria weights: three modes
 
-## Generated record format
+| Mode | Description |
+|---|---|
+| `per_sensor` *(paper default)* | Per-stream weights — door = temporal-led (0.5/0.3/0.2), THP = content-led, vision = privacy-led (0.3/0.2/0.5) |
+| `global_direct` | One weight triple applied to every stream |
+| `global_ahp` | Weights derived from a 3×3 Saaty pairwise matrix via **AHP**, with the consistency ratio (CR < 0.10) reported |
 
-Each request body is one JSON context record:
+Switch modes at runtime with `PUT /api/config` on the core service, or explore the effect
+of any weights without changing configuration at all using the dashboard's **Sensitivity
+Explorer**, which replays the existing decision log.
+
+### ☁️ The cloud tier: simulated by default, real if you want
+
+Out of the box **no data leaves your machine**. Records routed to the cloud are written to
+a local *cloud (simulated)* collection and both UIs label them as such.
+
+To use a real cloud provider, copy [.env.example](.env.example) to `.env` and fill in:
+
+```ini
+AWS_ACCESS_KEY_ID=...
+AWS_ACCESS_SECRET=...
+AWS_REGION=us-east-1
+KINESIS_STREAM_NAME=edgex-devices
+```
+
+then `docker compose up -d`. Cloud-routed records are pushed to AWS Kinesis — the same
+Kinesis → Firehose → S3 → Athena path used for the paper's experiments.
+
+---
+
+## 🕹️ The simulator
+
+The simulator generates realistic context records for ten devices — the paper's testbed
+plus extras — and posts each one to the core service as JSON.
+
+<p align="center">
+  <img src="docs/images/simulator_devices.png" width="60%" alt="Per-device quality controls">
+</p>
+
+Each device has its own settings panel so you can drive any QoC factor:
+
+| Control | Effect on the decision |
+|---|---|
+| **Records** / **Interval (ms)** | Run length and send rate |
+| **Extra latency (ms)** | Backdates the timestamp → degrades *timeliness* |
+| **Drop fields (%)** | Removes schema fields → degrades *completeness* |
+| **Corrupt values (%)** | Writes wrong types/ranges → degrades *correctness* |
+| **Refresh rate (ms)** | Sets the reported `refreshRate` → drives *resolution* |
+| **Heartbeat events (%)** | Emits low-priority status events → degrades *significance* |
+| **Inject synthetic identities** | Adds fake PII to capable devices → drives privacy weighting |
+| **Privacy filter value** | Sends `strict` to pin records to the edge regardless of score |
+
+Devices marked **testbed** are the six from the paper; the rest are extras for exploring
+other sensor types.
+
+### Generated record format
 
 ```json
 {
   "contextAttribute": "thp",
-  "contextValue": {
-    "temperature": 24.7,
-    "humidity": 51.2,
-    "pressure": 1011.4
-  },
-  "entity": {
-    "gateway_id": "edge-node-5",
-    "location": "sdc-lab"
-  },
-  "resource": {
-    "device_id": "0x54ef4410012f25d2",
-    "device_name": "LabTHPSensor"
-  },
+  "contextValue": { "temperature": 24.7, "humidity": 51.2, "pressure": 1011.4 },
+  "entity":   { "gateway_id": "edge-node-5", "location": "sdc-lab" },
+  "resource": { "device_id": "0x54ef4410012f25d2", "device_name": "LabTHPSensor" },
   "refreshRate": 1000,
   "timestamp": 1785632400,
   "privacy_filter": false,
@@ -115,76 +221,83 @@ Each request body is one JSON context record:
 }
 ```
 
-Device values are randomized for every record. Data-quality controls mutate
-the generated payload before it is sent; the simulator does not calculate QoC
-scores itself.
+All person and device data is synthetic and for testing only.
 
-The simulator emits Unix timestamps in seconds. If the receiving application
-expects milliseconds, convert them on ingest before storing or processing the
-record.
+---
 
-## Configuration
+## 🔌 API reference
 
-| Variable | Default | Purpose |
-| --- | ---: | --- |
-| `SIM_TARGET_URL` | empty | Complete default HTTP(S) destination URL |
-| `SIM_REQUEST_TIMEOUT_SECONDS` | `10` | Timeout for each outbound POST |
-| `SIM_PORT` | `8090` | Host port for the simulator UI |
-
-The UI's destination field overrides `SIM_TARGET_URL` for that run.
-
-If the simulator is running in Docker and the destination service is on your
-host machine, `localhost` will not work. Use `http://host.docker.internal:5005`
-or your host's reachable IP address instead.
-
-## Simulator API
+**Simulator** (<http://localhost:8090>)
 
 | Endpoint | Purpose |
-| --- | --- |
-| `GET /api/health` | Local container health; never contacts the destination |
+|---|---|
+| `GET /api/health` | Container health; never contacts the destination |
 | `GET /api/catalog` | List available simulated devices |
-| `GET /api/status` | Current run, counters, destination, rate, and delivery log |
+| `GET /api/status` | Current run, counters, destination, rate, delivery log |
 | `POST /api/preview` | Generate one record without sending it |
 | `POST /api/simulate` | Start a continuous or fixed-count run |
 | `POST /api/stop` | Stop the current run |
 
-Example fixed-count run:
+**Core** (<http://localhost:5005>)
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/all_streams` | Ingest one record: score → decide → store → log |
+| `GET`/`PUT` `/api/config` | Read or change weight mode, weights, thresholds |
+| `POST /api/config/ahp` | Set the AHP pairwise matrix; returns derived weights + CR |
+| `GET /api/records` | Stored records |
+| `GET /api/metrics/summary` | Aggregate placements, PII, and timing |
+| `GET /api/metrics/timeseries` | Placement rate over time |
+| `POST /api/analysis/replay` | Re-place logged records under alternative weights |
+| `GET /api/export/decisions.csv` | Full decision log as CSV |
+| `POST /api/admin/reset` | Clear stored records and the decision log |
+
+Example fixed-count run driven from the shell:
 
 ```bash
 curl -X POST http://localhost:8090/api/simulate \
   -H 'Content-Type: application/json' \
   -d '{
-    "target_url": "http://host.docker.internal:5005/api/ingest",
     "continuous": false,
     "devices": [
-      {"id": "thp", "count": 10, "interval_ms": 500},
-      {"id": "door1", "count": 10, "interval_ms": 500}
+      {"id": "thp",   "count": 20, "interval_ms": 200},
+      {"id": "misty", "count": 20, "interval_ms": 200, "inject_pii": true}
     ]
   }'
 ```
 
-## Run without Docker
+---
+
+## 🧪 Running the simulator on its own
+
+The simulator also works as a standalone load generator against any HTTP endpoint — point
+it at your own application instead of the bundled core:
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-SIM_TARGET_URL=http://localhost:5005/api/ingest python3 app.py
+SIM_TARGET_URL=https://your-app.example.org/api/ingest python3 app.py
 ```
 
-The native server also listens on <http://localhost:8090> by default.
+Or override the destination for a single run from the UI's **Destination URL** field. Any
+`2xx` response counts as delivered; failures are logged and never retried, so no duplicate
+events.
 
-## Troubleshooting
+---
 
-| Symptom | Likely cause | Fix |
-| --- | --- | --- |
-| `Connection refused` from inside Docker | The URL points at `localhost`, which resolves to the simulator container itself | Use `host.docker.internal` or the external app's reachable IP/hostname |
-| `HTTP 503` from the external app | The receiving application failed while storing or processing the record | Check the external app logs; this usually is not a simulator problem |
-| `HTTP 400` or `HTTP 422` | The receiving app expects a different payload shape or field type | Compare the payload in `POST /api/preview` with the external app contract |
-| Updated `.env` values do not apply | The running container still has the old environment | Recreate the container with `docker compose up --build -d --force-recreate` |
+## 🩺 Troubleshooting
 
-## Notes
+| Symptom | Cause | Fix |
+|---|---|---|
+| `port is already allocated` | Another stack is using 8080/8090/5005/27017 | `docker compose down --remove-orphans`, then check `docker ps` for containers from an older project name |
+| Dashboard shows zeros | No records ingested yet | Run a simulation at <http://localhost:8090> first |
+| `Connection refused` running natively | `SIM_TARGET_URL` points at a container hostname | Use `http://localhost:5005/api/all_streams` outside Docker |
+| Simulator can't reach your own app on the host | `localhost` resolves to the simulator container | Use `http://host.docker.internal:<port>/...` |
+| Core unhealthy at startup | MongoDB still initialising | Compose waits for it; give it ~30 s, then `docker compose logs qprime-core` |
 
-- The simulator is intentionally narrow in scope. It only generates data and
-  sends it to a configurable endpoint.
-- Synthetic records may contain fake person or device data for testing only.
+---
+
+## 📄 License and citation
+
+Released under the [MIT License](LICENSE). If you use Q-PRIME in your research, please
+cite the paper — see [CITATION.cff](CITATION.cff).

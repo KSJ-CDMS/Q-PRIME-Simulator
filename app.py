@@ -17,7 +17,13 @@ from flask import Flask, jsonify, request, send_from_directory
 import devices as devcat
 
 
-DEFAULT_TARGET_URL = os.getenv("SIM_TARGET_URL", "").strip()
+# Pre-wired to the Q-PRIME core service that ships alongside this simulator in
+# docker-compose.yml, so a fresh clone needs no configuration. Point it
+# somewhere else with SIM_TARGET_URL, or per run from the UI.
+DEFAULT_TARGET_URL = os.getenv(
+    "SIM_TARGET_URL", "http://qprime-core:5005/api/all_streams"
+).strip()
+DASHBOARD_URL = os.getenv("SIM_DASHBOARD_URL", "").strip()
 REQUEST_TIMEOUT_SECONDS = max(
     0.1, float(os.getenv("SIM_REQUEST_TIMEOUT_SECONDS", "10"))
 )
@@ -246,6 +252,7 @@ def api_status():
             ),
             "target_url": state["target_url"],
             "default_target_url": DEFAULT_TARGET_URL,
+            "dashboard_url": DASHBOARD_URL,
             "log": recent,
         }
     )

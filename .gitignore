@@ -13,4 +13,7 @@ node_modules/
 .coverage
 htmlcov/
 
-/docs/
+# Working documents stay local, but README screenshots must ship.
+# (`/docs/*` rather than `/docs/` so git still descends for the negation.)
+/docs/*
+!/docs/images/

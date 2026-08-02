@@ -1,14 +1,109 @@
+# =============================================================================
+# Q-PRIME - one-command deployment
+#
+#   docker compose up -d --build
+#
+# No configuration required. Every service is wired to its neighbours over the
+# internal Docker network with the values baked in below, so a fresh clone runs
+# as is. Open the simulator on :8090, pick devices, press Simulate, and watch
+# the results dashboard on :8080.
+#
+# The optional .env file is only needed to push cloud-routed records to a real
+# AWS Kinesis stream; without it the cloud tier is simulated locally.
+# =============================================================================
+
+name: qprime
+
 services:
-  qprime-data-simulator:
-    container_name: qprime-data-simulator
+  # ------------------------------------------------------- edge tier store ---
+  mongodb:
+    container_name: qprime-mongodb
+    hostname: qprime-mongodb
+    image: mongo:7.0
+    networks: [qprime-network]
+    ports:
+      - "127.0.0.1:27017:27017"
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ping:1}).ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # ---------------------------------------- QoC scoring + placement engine ---
+  qprime-core:
+    container_name: qprime-core
+    hostname: qprime-core
+    build: ./services/core
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    environment:
+      MONGO_URI: mongodb://qprime-mongodb:27017
+      MONGO_DB_NAME: qprime
+      MONGO_STREAM_COLLECTION: edge_sensor_data
+      # Optional: set these in .env to stream cloud-routed records to a real
+      # AWS Kinesis stream. Left empty, the cloud tier is simulated locally.
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_ACCESS_SECRET: ${AWS_ACCESS_SECRET:-}
+      KINESIS_STREAM_NAME: ${KINESIS_STREAM_NAME:-edgex-devices}
+    networks: [qprime-network]
+    ports:
+      - "5005:5005"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:5005/api/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  # ----------------------------------------------------- results dashboard ---
+  qprime-dashboard:
+    container_name: qprime-dashboard
+    hostname: qprime-dashboard
+    build: ./services/dashboard
+    depends_on:
+      qprime-core:
+        condition: service_healthy
+    environment:
+      QPRIME_CORE_URL: http://qprime-core:5005
+      QPRIME_SIM_PUBLIC_URL: http://localhost:8090
+    networks: [qprime-network]
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8080/api/ui-config')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  # ------------------------------------------------------ device simulator ---
+  qprime-simulator:
+    container_name: qprime-simulator
+    hostname: qprime-simulator
     build:
       context: .
+    depends_on:
+      qprime-core:
+        condition: service_healthy
     environment:
-      SIM_TARGET_URL: ${SIM_TARGET_URL:-}
-      SIM_REQUEST_TIMEOUT_SECONDS: ${SIM_REQUEST_TIMEOUT_SECONDS:-10}
+      # Pre-wired to the core service over the internal network. The UI's
+      # destination field overrides this per run if you want to point the
+      # simulator at a different application.
+      SIM_TARGET_URL: http://qprime-core:5005/api/all_streams
+      SIM_REQUEST_TIMEOUT_SECONDS: "10"
+      SIM_DASHBOARD_URL: http://localhost:8080
       SIM_PORT: "8090"
+    networks: [qprime-network]
     ports:
-      - "${SIM_PORT:-8090}:8090"
+      - "8090:8090"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
@@ -20,3 +115,11 @@ services:
       timeout: 5s
       retries: 5
       start_period: 5s
+
+networks:
+  qprime-network:
+    name: qprime-network
+    driver: bridge
+
+volumes:
+  mongo-data:

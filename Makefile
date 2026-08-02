@@ -1,14 +1,17 @@
-# Q-PRIME data simulator convenience targets
-.PHONY: up down logs dev
+# Q-PRIME convenience targets
+.PHONY: up down clean logs dev
 
-up:            ## Build and start the simulator
+up:            ## Build and start the full stack (dashboard, core, simulator)
 	docker compose up -d --build
 
-down:          ## Stop the simulator
+down:          ## Stop the stack
 	docker compose down
 
-logs:          ## Follow simulator logs
-	docker compose logs -f qprime-data-simulator
+clean:         ## Stop the stack and wipe stored records
+	docker compose down -v
 
-dev:           ## Run the simulator natively
-	python3 app.py
+logs:          ## Follow logs from every service
+	docker compose logs -f
+
+dev:           ## Run the simulator natively against a local core on :5005
+	SIM_TARGET_URL=http://localhost:5005/api/all_streams python3 app.py

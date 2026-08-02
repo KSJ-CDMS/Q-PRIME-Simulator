@@ -154,6 +154,10 @@ function renderStatus(status) {
     state.targetInitialized = true;
   }
 
+  const dashboardLink = $("#dashboard-link");
+  dashboardLink.classList.toggle("hidden", !status.dashboard_url);
+  if (status.dashboard_url) dashboardLink.href = status.dashboard_url;
+
   $("#stat-sent").textContent = status.sent;
   $("#stat-failed").textContent = status.failed;
   $("#stat-attempted").textContent = status.attempted;

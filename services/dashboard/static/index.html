@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Q-PRIME Results Dashboard</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<script src="chart.umd.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="logo">Q‑PRIME</span>
+    <span class="subtitle">Results Dashboard — live QoC &amp; placement analytics</span>
+  </div>
+  <div class="statusbar">
+    <span id="badge-core" class="badge off">Core: …</span>
+    <span id="badge-backend" class="badge">store: …</span>
+    <span id="badge-cloud" class="badge">cloud: …</span>
+    <a id="sim-link" class="btn ghost" href="#" target="_blank">Open Simulator ↗</a>
+  </div>
+</header>
+
+<nav class="tabs" id="main-tabs">
+  <button class="tab active" data-tab="overview">Overview</button>
+  <button class="tab" data-tab="qoc">QoC Factors</button>
+  <button class="tab" data-tab="decisions">Decisions</button>
+  <button class="tab" data-tab="privacy">Privacy</button>
+  <button class="tab" data-tab="sensitivity">Sensitivity Explorer</button>
+  <button class="tab" data-tab="performance">Performance</button>
+</nav>
+
+<main>
+  <!-- ============ Overview ============ -->
+  <section id="tab-overview" class="tabpane">
+    <div class="cards" id="overview-cards"></div>
+    <div class="grid2">
+      <div class="panel"><h3>Storage placement per device</h3><canvas id="chart-device-placement"></canvas></div>
+      <div class="panel"><h3>Overall placement split</h3><canvas id="chart-placement-pie"></canvas></div>
+    </div>
+    <div class="panel"><h3>Placement rate over time</h3><canvas id="chart-placement-ts" height="90"></canvas></div>
+  </section>
+
+  <!-- ============ QoC ============ -->
+  <section id="tab-qoc" class="tabpane hidden">
+    <div class="panel">
+      <h3>QoC factor scores over time <span class="tag">mean per 5s bucket</span></h3>
+      <canvas id="chart-qoc-ts" height="100"></canvas>
+    </div>
+    <div class="panel">
+      <h3>Current mean QoC per device</h3>
+      <canvas id="chart-qoc-device" height="110"></canvas>
+    </div>
+  </section>
+
+  <!-- ============ Decisions ============ -->
+  <section id="tab-decisions" class="tabpane hidden">
+    <div class="panel">
+      <h3>Edge vs Cloud score per record <span class="tag">S_edge and S_cloud, most recent records</span></h3>
+      <canvas id="chart-scores" height="100"></canvas>
+    </div>
+    <div class="panel">
+      <h3>Recent decisions</h3>
+      <div class="table-wrap">
+        <table class="table" id="decisions-table">
+          <thead><tr>
+            <th>Time</th><th>Device</th><th>Decision</th><th>S_edge</th><th>S_cloud</th>
+            <th>Weights (T/C/P)</th><th>PII</th><th>Reason</th><th>Source</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ Privacy ============ -->
+  <section id="tab-privacy" class="tabpane hidden">
+    <div class="cards" id="privacy-cards"></div>
+    <div class="grid2">
+      <div class="panel"><h3>PII records vs leaked to cloud, per device</h3><canvas id="chart-pii"></canvas></div>
+      <div class="panel"><h3>Privacy weights in effect</h3><canvas id="chart-privacy-weights"></canvas></div>
+    </div>
+  </section>
+
+  <!-- ============ Sensitivity ============ -->
+  <section id="tab-sensitivity" class="tabpane hidden">
+    <div class="panel">
+      <h3>What if the criteria weights were different?</h3>
+      <p class="hint">Re-places every logged record under alternative weights (no re-ingestion) — the paper's weight-sensitivity analysis, live. Strict-filter records stay pinned to Edge.</p>
+      <div class="sliders">
+        <label>Temporal <input type="range" id="sens-t" min="0" max="100" value="33"><span id="sens-t-v">0.33</span></label>
+        <label>Content <input type="range" id="sens-s" min="0" max="100" value="33"><span id="sens-s-v">0.33</span></label>
+        <label>Privacy <input type="range" id="sens-p" min="0" max="100" value="34"><span id="sens-p-v">0.34</span></label>
+      </div>
+      <div class="row">
+        <label class="inline">Privacy floor <input type="number" id="sens-floor" min="0" max="1" step="0.05" value="0"></label>
+        <label class="inline"><input type="checkbox" id="sens-strict"> Force Edge for all PII</label>
+        <button id="sens-run" class="btn primary">Replay placements</button>
+      </div>
+      <div class="cards" id="sens-cards"></div>
+      <div class="grid2">
+        <div class="panel inner"><h3>Original vs replayed placements</h3><canvas id="chart-sens-compare"></canvas></div>
+        <div class="panel inner"><h3>Replayed placements per device</h3><canvas id="chart-sens-device"></canvas></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ Performance ============ -->
+  <section id="tab-performance" class="tabpane hidden">
+    <div class="cards" id="perf-cards"></div>
+    <div class="panel">
+      <h3>Pipeline processing time per record (ms)</h3>
+      <canvas id="chart-proc" height="90"></canvas>
+    </div>
+    <div class="row export-row">
+      <a class="btn" href="/core/api/export/decisions.csv">⬇ Export decisions CSV</a>
+      <button id="btn-reset" class="btn danger">Reset all data</button>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Q‑PRIME · A Quality‑ and Privacy‑Aware Edge–Cloud Continuum Framework for IoT Applications
+  <div class="footer-author">Kanaka Sai Jagarlamudi · Western Sydney University</div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
