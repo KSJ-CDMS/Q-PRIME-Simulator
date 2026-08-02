@@ -10,10 +10,7 @@ node_modules/
 *.log
 .pytest_cache/
 .next/
-
-# Staging copies of upstream sources - the integrated code lives in services/
-IoT-Edge-main/
-qprime-nlp-app/
-DataVisualisation/
+.coverage
+htmlcov/
 
 /docs/
