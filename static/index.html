@@ -29,7 +29,7 @@
     <section class="panel">
       <h2>2 · Send simulated data</h2>
       <p class="hint">
-        Records are posted as JSON directly to the complete external endpoint
+        Records are posted as JSON directly to the complete receiving endpoint
         below. The receiving application owns all processing and storage.
       </p>
 
@@ -38,7 +38,7 @@
         <input
           id="target-url"
           type="url"
-          placeholder="http://host.docker.internal:5005/api/all_streams"
+          placeholder="http://localhost:5005/api/ingest"
           autocomplete="url"
           spellcheck="false"
         >
@@ -74,8 +74,7 @@
   </main>
 
   <footer>
-    Q-PRIME IoT Data Simulator · Generates data only; processing belongs to
-    the configured external application.
+    Q-PRIME IoT Data Simulator
   </footer>
 
   <script src="app.js"></script>

@@ -1,9 +1,7 @@
 """Standalone IoT data simulator.
 
 The service generates device-specific context records and posts each record as
-JSON to one external HTTP endpoint. The destination application is responsible
-for EdgeX, Q-PRIME processing, placement, storage, cloud services, and its own
-user interface.
+JSON to one external HTTP endpoint.
 """
 
 import os
