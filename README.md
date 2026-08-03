@@ -51,10 +51,10 @@ pipeline and a simulated device fleet, both drivable from a browser:
 
 | Component | URL | What it does |
 |---|---|---|
-| 📊 **Results Dashboard** | <http://localhost:8080> | Live analytics: placements, QoC factors, decision scores, privacy leakage, weight-sensitivity replay, pipeline timing, CSV export |
+| 📊 **Results Dashboard** | <http://localhost:18080> | Live analytics: placements, QoC factors, decision scores, privacy leakage, weight-sensitivity replay, pipeline timing, CSV export |
 | 🕹️ **Device Simulator** | <http://localhost:8090> | Pick devices from the paper's testbed, shape their data quality, press **Simulate** |
-| ⚙️ **Q-PRIME Core** | <http://localhost:5005> | QoC evaluation → placement decision → tiered storage + decision log (REST API) |
-| 🗄️ MongoDB (edge tier) | `localhost:27017` | Edge storage, as in the paper's deployment |
+| ⚙️ **Q-PRIME Core** | <http://localhost:15005> | QoC evaluation → placement decision → tiered storage + decision log (REST API) |
+| 🗄️ MongoDB (edge tier) | internal Docker network only | Edge storage, as in the paper's deployment |
 
 The simulator is pre-wired to the core service, so pressing **Simulate** is the only step
 between `docker compose up` and live results.
@@ -115,7 +115,7 @@ Then:
 
 1. Open **<http://localhost:8090>** — the destination is already filled in.
 2. Click a few device cards to enable them, then press **▶ Simulate**.
-3. Open **<http://localhost:8080>** (or the *Results dashboard* link in the simulator
+3. Open **<http://localhost:18080>** (or the *Results dashboard* link in the simulator
    header) and watch the placements arrive.
 
 To stop: `docker compose down` — add `-v` to also wipe stored records.
@@ -316,7 +316,7 @@ events.
 |---|---|---|
 | `port is already allocated` | Another stack is using 8080/8090/5005/27017 | `docker compose down --remove-orphans`, then check `docker ps` for containers from an older project name |
 | Dashboard shows zeros | No records ingested yet | Run a simulation at <http://localhost:8090> first |
-| `Connection refused` running natively | `SIM_TARGET_URL` points at a container hostname | Use `http://localhost:5005/api/all_streams` outside Docker |
+| `Connection refused` running natively | `SIM_TARGET_URL` points at a container hostname | Use `http://localhost:15005/api/all_streams` outside Docker |
 | Simulator can't reach your own app on the host | `localhost` resolves to the simulator container | Use `http://host.docker.internal:<port>/...` |
 | Core unhealthy at startup | MongoDB still initialising | Compose waits for it; give it ~30 s, then `docker compose logs qprime-core` |
 
