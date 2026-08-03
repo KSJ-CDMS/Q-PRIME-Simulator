@@ -13,19 +13,41 @@ factors (*timeliness, completeness, correctness, resolution, significance*) and 
 with **privacy awareness** through criteria weights that can be set per sensor, globally,
 or derived from an **AHP pairwise comparison matrix**.
 
-This repository is the research software release accompanying the paper:
+This repository accompanies the paper:
 
 > K. S. Jagarlamudi *et al.*, “A Quality- and Privacy-Aware Edge–Cloud Continuum Framework
 > for Internet of Things Applications”, *IEEE Access* (under review), 2026.
 
 A machine-readable citation is in [CITATION.cff](CITATION.cff).
 
+> ### 📘 What this repository is
+>
+> **A simulation environment for exploring the paper's results — not the production
+> Q-PRIME deployment.**
+>
+> Its purpose is to give readers of the paper hands-on access to the results: one command
+> brings up the decision pipeline with a **simulated device fleet** in place of physical
+> sensors, so you can watch placements, QoC scores, and privacy outcomes form in a
+> dashboard, reproduce the behaviour reported in the paper, and push it **beyond** the
+> paper by changing devices, data quality, and criteria weights to see how the decisions
+> respond.
+>
+> The scoring and placement logic here is the real Q-PRIME decision engine; what is
+> simulated is the **data reaching it**. It runs against generated device records rather
+> than a live EdgeX/MQTT gateway, and its cloud tier is local by default.
+>
+> **The full Q-PRIME implementation — the deployable framework, EdgeX integration, and
+> real-device pipeline — is maintained separately at
+> [github.com/JahedulAnowar/Q-PRIME-2026](https://github.com/JahedulAnowar/Q-PRIME-2026).**
+> Use that repository to deploy Q-PRIME; use this one to see and experiment with what it
+> produces.
+
 ---
 
 ## ✨ What you get
 
-One command — **no configuration, no `.env`, no source edits** — brings up a working
-edge–cloud continuum you can drive from a browser:
+One command — **no configuration, no `.env`, no source edits** — brings up the decision
+pipeline and a simulated device fleet, both drivable from a browser:
 
 | Component | URL | What it does |
 |---|---|---|
@@ -72,9 +94,10 @@ and leaks **124 PII records** to the cloud — the privacy term is what prevents
 **Cost of the decision.** Scoring, deciding, and logging a record took **1.18 ms on
 average** (p50 1.07 ms, p95 2.33 ms) on a laptop — small enough to sit in the ingest path.
 
-> Numbers come from one local run and will vary with your hardware and the quality knobs
-> you set in the simulator. They illustrate the behaviour the framework produces; they are
-> not a substitute for the paper's reported experiments.
+> Numbers come from one local run against simulated devices, and will vary with your
+> hardware and the quality knobs you set. They let you observe and interrogate the
+> behaviour the paper reports; they are not the paper's measurements, which were taken on
+> the physical testbed described there.
 
 ---
 
@@ -268,15 +291,17 @@ curl -X POST http://localhost:8090/api/simulate \
 
 ---
 
-## 🧪 Running the simulator on its own
+## 🧪 Feeding a real Q-PRIME deployment
 
-The simulator also works as a standalone load generator against any HTTP endpoint — point
-it at your own application instead of the bundled core:
+The simulator also works on its own as a device-data generator for any HTTP endpoint —
+point it at a
+[full Q-PRIME deployment](https://github.com/JahedulAnowar/Q-PRIME-2026) or your own
+application instead of the bundled core:
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-SIM_TARGET_URL=https://your-app.example.org/api/ingest python3 app.py
+SIM_TARGET_URL=https://your-deployment.example.org/api/all_streams python3 app.py
 ```
 
 Or override the destination for a single run from the UI's **Destination URL** field. Any
@@ -301,3 +326,6 @@ events.
 
 Released under the [MIT License](LICENSE). If you use Q-PRIME in your research, please
 cite the paper — see [CITATION.cff](CITATION.cff).
+
+For the deployable framework rather than this simulation environment, see
+[github.com/JahedulAnowar/Q-PRIME-2026](https://github.com/JahedulAnowar/Q-PRIME-2026).
