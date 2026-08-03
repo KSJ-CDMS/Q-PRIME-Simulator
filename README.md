@@ -106,8 +106,8 @@ average** (p50 1.07 ms, p95 2.33 ms) on a laptop — small enough to sit in the 
 Requirements: Docker ≥ 24 with Compose v2. No other setup.
 
 ```bash
-git clone https://github.com/KSJ-CDMS/Q-PRIME.git
-cd Q-PRIME
+git clone https://github.com/KSJ-CDMS/Q-PRIME-Simulator.git
+cd Q-PRIME-Simulator
 docker compose up -d --build
 ```
 
