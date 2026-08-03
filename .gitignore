@@ -10,8 +10,10 @@ node_modules/
 *.log
 .pytest_cache/
 .next/
+.coverage
+htmlcov/
 
-# Staging copies of upstream sources - the integrated code lives in services/
-IoT-Edge-main/
-qprime-nlp-app/
-DataVisualisation/
+# Working documents stay local, but README screenshots must ship.
+# (`/docs/*` rather than `/docs/` so git still descends for the negation.)
+/docs/*
+!/docs/images/

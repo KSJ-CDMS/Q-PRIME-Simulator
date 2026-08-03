@@ -17,11 +17,6 @@ Cloud tier
 Decision log
     Every processed record produces one decision document powering the
     dashboard's live metrics and the sensitivity replay analysis.
-
-Continuum mirror
-    Whatever tier a record lands in, it is also mirrored into the embedded
-    DuckDB SQL surface (``continuum.py``) so the AI/NLP application service
-    can query the whole edge-cloud continuum with one statement.
 """
 
 import json
@@ -30,8 +25,6 @@ import threading
 import time
 from collections import deque
 from typing import Any, Dict, List, Optional
-
-from qprime.continuum import mirror
 
 MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017")
 MONGO_DB_NAME = os.getenv("MONGO_DB_NAME", "qprime")
@@ -153,44 +146,28 @@ class Stores:
 
     # --------------------------------------------------------------- writes
     def edge_insert(self, flat_record: dict) -> bool:
-        doc = dict(flat_record)
-        mirror.insert(doc, "edge")
         db = self._db()
         if db is not None:
             try:
-                db[MONGO_STREAM_COLLECTION].insert_one(dict(doc))
+                db[MONGO_STREAM_COLLECTION].insert_one(dict(flat_record))
                 return True
             except Exception as exc:
                 print(f"[storage] edge insert failed: {exc}")
-        self._mem_edge.append(doc)
+        self._mem_edge.append(dict(flat_record))
         return True
 
-    def cloud_insert(self, flat_record: dict, simulated: bool = True) -> bool:
-        """Cloud-tier write.
-
-        A *simulated* cloud record is kept locally in its own collection (it
-        never leaves the machine); a *real* one has already been pushed to
-        Kinesis by the cloud connector. Either way it joins the continuum
-        mirror, so the AI/NLP service can reach it.
-        """
+    def cloud_sim_insert(self, flat_record: dict) -> bool:
         doc = dict(flat_record)
-        doc["_cloud_simulated"] = simulated
-        mirror.insert(doc, "cloud")
-        if not simulated:
-            return True
+        doc["_cloud_simulated"] = True
         db = self._db()
         if db is not None:
             try:
-                db[MONGO_CLOUD_SIM_COLLECTION].insert_one(dict(doc))
+                db[MONGO_CLOUD_SIM_COLLECTION].insert_one(doc)
                 return True
             except Exception as exc:
                 print(f"[storage] cloud-sim insert failed: {exc}")
         self._mem_cloud_sim.append(doc)
         return True
-
-    # kept for callers of the original API
-    def cloud_sim_insert(self, flat_record: dict) -> bool:
-        return self.cloud_insert(flat_record, simulated=True)
 
     def log_decision(self, doc: dict) -> None:
         db = self._db()
@@ -248,30 +225,6 @@ class Stores:
             "decisions": len(self._mem_decisions),
         }
 
-    # -------------------------------------------------------------- mirror
-    def rebuild_mirror(self, limit: int = 50000) -> int:
-        """Repopulate the continuum SQL mirror from the durable store.
-
-        Called at start-up so a restart does not lose the query history the
-        AI/NLP service can reach.
-        """
-        db = self._db()
-        if db is None:
-            return mirror.rebuild(list(self._mem_edge), list(self._mem_cloud_sim))
-        try:
-            edge = list(
-                db[MONGO_STREAM_COLLECTION].find({}, {"_id": 0})
-                .sort("timestamp", -1).limit(int(limit))
-            )
-            cloud = list(
-                db[MONGO_CLOUD_SIM_COLLECTION].find({}, {"_id": 0})
-                .sort("timestamp", -1).limit(int(limit))
-            )
-        except Exception as exc:
-            print(f"[storage] mirror rebuild failed: {exc}")
-            return 0
-        return mirror.rebuild(reversed(edge), reversed(cloud))
-
     # ---------------------------------------------------------------- admin
     def reset(self) -> None:
         db = self._db()
@@ -285,7 +238,6 @@ class Stores:
         self._mem_edge.clear()
         self._mem_cloud_sim.clear()
         self._mem_decisions.clear()
-        mirror.reset()
 
 
 stores = Stores()

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Q-PRIME Data Simulator</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="logo">Q-PRIME</span>
+      <span class="subtitle">IoT Data Simulator</span>
+    </div>
+    <div class="head-right">
+      <a id="dashboard-link" class="dash-link hidden" href="#" target="_blank" rel="noopener">
+        📊 Results dashboard ↗
+      </a>
+      <span id="badge-target" class="badge off">Destination: not configured</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <h2>1 · Select IoT devices</h2>
+      <p class="hint">
+        Click a device card to enable it. Open its settings to control the
+        record rate and simulate data-quality conditions.
+      </p>
+      <div id="device-grid" class="device-grid"></div>
+    </section>
+
+    <section class="panel">
+      <h2>2 · Send simulated data</h2>
+      <p class="hint">
+        Records are posted as JSON directly to the complete receiving endpoint
+        below. The receiving application owns all processing and storage.
+      </p>
+
+      <label class="target-field">
+        Destination URL
+        <input
+          id="target-url"
+          type="url"
+          placeholder="http://localhost:5005/api/ingest"
+          autocomplete="url"
+          spellcheck="false"
+        >
+      </label>
+
+      <div class="row sim-row">
+        <label class="inline">Mode
+          <select id="sim-mode">
+            <option value="continuous">Continuous (until Stop)</option>
+            <option value="fixed">Fixed count</option>
+          </select>
+        </label>
+        <button id="btn-simulate" class="btn primary big">▶ Simulate</button>
+        <button id="btn-stop" class="btn danger" disabled>■ Stop</button>
+      </div>
+
+      <div class="progress">
+        <div id="progress-bar"></div>
+        <span id="progress-text">idle</span>
+      </div>
+
+      <div class="stats" aria-label="Delivery totals">
+        <div class="stat"><span>Delivered</span><strong id="stat-sent">0</strong></div>
+        <div class="stat"><span>Failed</span><strong id="stat-failed">0</strong></div>
+        <div class="stat"><span>Attempted</span><strong id="stat-attempted">0</strong></div>
+      </div>
+
+      <div class="sim-log-wrap">
+        <h3>Delivery log</h3>
+        <div id="sim-log" class="sim-log" aria-live="polite"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Q-PRIME IoT Data Simulator
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
